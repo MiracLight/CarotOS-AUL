@@ -1,0 +1,27 @@
+#!/bin/sh
+# CarotOS-AUL: oturum boyunca acik kalan USB izleyicisi (~1 MB, kabuk).
+# Eskiden bu is kalici bir Python sureciyle (carotos-usb-check.py --monitor, ~10 MB)
+# yapiliyordu. Simdi /proc/mounts iki saniyede bir okunur; YENI bir cikarilabilir
+# baglama noktasi gorulunce tarama/bildirim icin kisa omurlu Python sureci
+# (--olay) baslatilir ve isi bitince kapanir.
+DENETCI=/opt/carotos/usb/carotos-usb-check.py
+[ -x "$DENETCI" ] || exit 0
+
+noktalar() {
+	# Bosluk vb. /proc/mounts'ta \040 olarak kodlanir; gercek yola cevir.
+	awk '$2 ~ /^\/(run\/)?media\// { p = $2; gsub(/\\040/, " ", p); gsub(/\\011/, "\t", p); print p }' /proc/mounts | sort
+}
+
+onceki=$(noktalar)
+while sleep 2; do
+	simdi=$(noktalar)
+	[ "$simdi" = "$onceki" ] && continue
+	sleep 1                      # bir aygit birden cok bolumle baglanabilir
+	simdi=$(noktalar)
+	printf '%s\n' "$simdi" | while IFS= read -r m; do
+		[ -n "$m" ] || continue
+		printf '%s\n' "$onceki" | grep -qxF -- "$m" && continue
+		"$DENETCI" --olay "$m" </dev/null >/dev/null 2>&1 &
+	done
+	onceki=$simdi
+done

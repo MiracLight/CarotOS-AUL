@@ -7,9 +7,49 @@ function extension_prepare_config__carotos_aul_icewm() {
 	add_packages_to_image fonts-dejavu-core python3-gi gir1.2-gtk-3.0 lxterminal
 	# Istek uzerine baslayan yardimcilar: dunst (bildirim, D-Bus ile), lxpolkit (yetki ajani, pkexec sarmalayicisi ile)
 	add_packages_to_image dunst lxpolkit pkexec polkitd libnotify-bin gir1.2-notify-0.7 procps dbus-bin
+	# --- Masaustu yenileme (PCManFM, greetd, tarayicilar, araclar) ---
+	# Armbian imajinda apt "Install-Recommends 0" (71-armbian-no-recommends); asagidaki hicbir paket onerilenleriyle gelmez.
+	# Gerekli onerilenler elle listelendi. Giris: greetd + tuigreet (~5 MB disk). Autologin yok.
+	add_packages_to_image greetd tuigreet
+	# Dosya yoneticisi + masaustu: pcmanfm (libfm), gvfs (yalnizca temel: gvfs-daemons udisks2'yi ceker; kenar cubugunda
+	# birimler ve cop kutusu icin gerekli). gvfs-backends (smb, mtp, afc, avahi ...) BILEREK yok: RAM ve disk agir.
+	# udisks2: USB baglama/cikarma (polkit kurali 50-carotos-udisks.rules). xdg-user-dirs: Turkce Masaustu dizini.
+	add_packages_to_image pcmanfm gvfs udisks2 xdg-user-dirs
+	# Tarayicilar. firefox-esr-l10n-tr: Turkce arayuz. Yalnizca Firefox (Falkon bilerek yok: Qt6 WebEngine ~350 MB).
+	add_packages_to_image firefox-esr firefox-esr-l10n-tr
+	# Wi-Fi/ag simgesi (nm-applet). NetworkManager'in kendisini NETWORKING_STACK=network-manager getirir.
+	add_packages_to_image network-manager-gnome
+	# Sertifika yardimcisi (certutil) ve pencereleri (yad: GTK3, ek bagimlilik yok; zenity ~46 MB GTK4/libadwaita ceker)
+	add_packages_to_image libnss3-tools yad openssl ca-certificates
+	# p11-kit-trust.so: Firefox sistem sertifika deposunu (update-ca-certificates) PKCS#11 modulu olarak okur
+	add_packages_to_image p11-kit-modules
+	# picom: GPU'suz (xrender) kompozitor; pencere surukleme kasmasini giderir (etc/xdg/picom/carotos.conf)
+	add_packages_to_image picom
+	# Ses ve Bluetooth tepsi simgeleri: /usr/local/bin/carotos-tepsi (Python+GTK, alsa-utils + bluez D-Bus).
+	# volumeicon-alsa ve blueman BILEREK yok (carotos-tepsi ikisinin yerine gecer).
+	# librsvg2-common: GTK'nin SVG simge yukleyicisi. Yoksa Papirus'un SVG simgeleri GTK uygulamalarinda
+	# "eksik simge" kutusu olarak gorunur (librsvg2-2 tek basina yukleyici kaydetmez).
+	add_packages_to_image librsvg2-common
+	# Hafif araclar: fastfetch, scrot (ekran goruntusu), slock (suckless-tools icinde, ~0 MB; Win+L ile kilit),
+	# alsa-utils (amixer), xarchiver, l3afpad (GTK3 metin duzenleyici, ek bagimlilik yok; mousepad xfce kutuphaneleri
+	# ~16 MB, featherpad Qt6 ~37 MB ceker), viewnior (GTK resim gosterici), fontlar ve simge temasi (papirus ~200 MB disk).
+	add_packages_to_image fastfetch scrot suckless-tools alsa-utils xarchiver l3afpad viewnior
+	# gtk-launch (Poligon), GLib/GTK Turkce cevirileri (dosya secici vb.), ghostscript (Filenor PDF kucultme).
+	add_packages_to_image libgtk-3-bin libglib2.0-data ghostscript
+	add_packages_to_image fonts-inter papirus-icon-theme
 	# Guvenlik cekirdek seti: Guvenlik Paneli ve Poligon ilk acilista calissin. nikto overlay'de (/opt/nikto, /usr/local/bin/nikto).
 	# Perl'in kendisi taban imajda var; nikto icin yalnizca su iki modul paketi eksikti (XML::Writer, HTTPS icin Net::SSLeay).
 	add_packages_to_image nmap tcpdump ufw libxml-writer-perl libnet-ssleay-perl
+	# CarotOS 1.4.4.1 uygulamalari (sync-apps.sh dosyalari getirir; AUL-uygulama-yapistirici.md).
+	# python3-gi-cairo: ortak tema ve animasyonlar. rsync: Kurtarma'nin motoru.
+	add_packages_to_image python3-gi-cairo rsync
+	# Carotene (ClamAV). Virus tanimlari imaja KONMAZ; kullanici Carotene'den indirir.
+	add_packages_to_image clamav clamav-freshclam
+	# CarotPot (SSH tuzagi).
+	add_packages_to_image python3-asyncssh
+	# Filenor (kurulu ~280 MB). Istenmezse yalnizca su iki satir ve customize-image.sh'taki filenor baglantilari silinir.
+	add_packages_to_image ffmpeg poppler-utils qpdf python3-pil python3-reportlab python3-fonttools python3-brotli python3-cairosvg
+	add_packages_to_image tesseract-ocr tesseract-ocr-tur tesseract-ocr-eng
 }
 
 # Kernel kilidi (6.18 -> 6.18.56). linux-6.18.y dalinin ucu 6.18.57'ye ilerleyince Armbian'in

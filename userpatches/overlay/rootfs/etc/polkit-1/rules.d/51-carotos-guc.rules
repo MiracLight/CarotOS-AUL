@@ -1,0 +1,16 @@
+// CarotOS-AUL: yerel ve etkin oturum parolasiz kapatabilir/yeniden baslatabilir.
+// Greeter (tuigreet, _greetd) oturumu da yerel+etkin sayilir; F12/F5 guc dugmeleri bu kuralla calisir.
+// "-ignore-inhibit" eylemleri bilerek yok: engelleyici (inhibitor) varsa parola istenir.
+polkit.addRule(function(action, subject) {
+    var izinli = {
+        "org.freedesktop.login1.power-off": true,
+        "org.freedesktop.login1.power-off-multiple-sessions": true,
+        "org.freedesktop.login1.reboot": true,
+        "org.freedesktop.login1.reboot-multiple-sessions": true,
+        "org.freedesktop.login1.halt": true,
+        "org.freedesktop.login1.halt-multiple-sessions": true
+    };
+    if (izinli[action.id] === true && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

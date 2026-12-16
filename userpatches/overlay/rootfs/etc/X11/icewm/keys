@@ -1,0 +1,16 @@
+# CarotOS-AUL IceWM kisayol tuslari (/etc/X11/icewm/keys)
+# Sol Super tek basina baslat menusunu acar (preferences: Win95Keys=1), asagidakiler birlesimli.
+# Calisma alani: Super+1..4 (preferences). Pencere: Alt+Tab, Alt+F4, Alt+F10 (IceWM varsayilanlari).
+
+key "Super+space"   /opt/carotos/merkez/carotos-merkez.py
+key "Super+e"       pcmanfm
+key "Super+t"       x-terminal-emulator
+key "Super+l"       slock
+
+# Ekran goruntusu -> ~/Resimler (scrot gerekir)
+key "Print"         /bin/sh -c "mkdir -p ~/Resimler && scrot ~/Resimler/ekran-%Y%m%d-%H%M%S.png"
+
+# Ses: carotos-tepsi secili cikisin dogru denetimini bulur (es8388'de "Master" yoktur)
+key "XF86AudioRaiseVolume" /usr/local/bin/carotos-tepsi --ses +5
+key "XF86AudioLowerVolume" /usr/local/bin/carotos-tepsi --ses -5
+key "XF86AudioMute"        /usr/local/bin/carotos-tepsi --ses degistir

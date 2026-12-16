@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Carot Hub
+Name[tr]=Carot Merkezi
+Comment=All CarotOS apps in one place
+Comment[tr]=Tüm CarotOS uygulamaları tek yerde
+Exec=/opt/carotos/merkez/carotos-merkez.py
+Icon=carotos-merkez
+Terminal=false
+Categories=System;Utility;
+Keywords=carot;hub;launcher;apps;
+Keywords[tr]=carot;merkez;başlatıcı;uygulamalar;

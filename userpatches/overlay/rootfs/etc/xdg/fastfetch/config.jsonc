@@ -1,0 +1,38 @@
+// CarotOS AUL: sistem geneli fastfetch ayari (kullanici ~/.config/fastfetch/config.jsonc ile ezebilir).
+// ID=debian uyumluluk icin kaldigindan fastfetch kendi basina Debian logosunu secerdi; logo burada sabit.
+// Not: "cputemp" diye bir modul yok; fastfetch 2.40 bilinmeyen modulde sonrakileri (bellek, disk, IP...)
+// hic yazmiyordu. Islemci sicakligi cpu modulunun "temp" secenegiyle gosterilir.
+// Logo kaynagi: tema-kaynak/fastfetch/logo_uret.py (markadaki Caretta caretta, 16 renk yarim blok).
+{
+    "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+    "logo": {
+        "type": "file-raw",
+        "source": "/usr/share/carotos-aul/fastfetch/kaplumbaga.txt",
+        "width": 36,
+        "height": 16,
+        "padding": { "top": 1, "left": 1, "right": 3 }
+    },
+    "display": {
+        "separator": "  ",
+        "color": { "keys": "94", "title": "94" }
+    },
+    "modules": [
+        "title", "separator",
+        { "type": "os", "key": "Sistem" },
+        { "type": "host", "key": "Kart" },
+        { "type": "kernel", "key": "Çekirdek" },
+        { "type": "uptime", "key": "Açık kalma" },
+        { "type": "packages", "key": "Paketler" },
+        { "type": "shell", "key": "Kabuk" },
+        { "type": "display", "key": "Ekran" },
+        { "type": "wm", "key": "Pencere yön." },
+        { "type": "terminal", "key": "Terminal" },
+        { "type": "cpu", "key": "İşlemci", "temp": true },
+        { "type": "gpu", "key": "GPU" },
+        { "type": "memory", "key": "Bellek" },
+        { "type": "swap", "key": "zram" },
+        { "type": "disk", "key": "Disk", "folders": "/" },
+        { "type": "localip", "key": "Yerel IP" },
+        "break", "colors"
+    ]
+}

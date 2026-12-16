@@ -1,0 +1,11 @@
+# CarotOS-AUL: greetd + tuigreet giris ekrani (konsolda, X'siz; ~4 MB RAM).
+# Kullanici girince carotos-oturum: xdg dizinlerini hazirlar, startx ile IceWM oturumunu acar.
+# Oturum kapaninca greetd giris ekranini yeniden getirir.
+# vt=1: getty@tty1 ile cakisma carotos-vt1.conf (greetd.service.d) ile cozulur; ilk acilista
+# (Armbian ilk kurulum sihirbazi) greetd KAPALIdir, tty1'i getty kullanir (bkz. carotos-ilk-acilis).
+[terminal]
+vt = 1
+
+[default_session]
+command = "/usr/bin/tuigreet --time --remember --asterisks --greeting 'CarotOS AUL 1.1  ·  Masaüstü widgetları: Menü > Ayarlar' --theme 'border=blue;text=white;prompt=lightyellow;greet=lightyellow;title=lightblue;time=lightblue;action=lightblue;button=yellow;container=black;input=lightcyan' --power-shutdown 'systemctl poweroff' --power-reboot 'systemctl reboot' --cmd /usr/local/bin/carotos-oturum"
+user = "_greetd"

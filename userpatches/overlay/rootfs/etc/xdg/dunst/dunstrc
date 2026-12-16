@@ -1,0 +1,64 @@
+# CarotOS-AUL: dunst bildirim temasi (lacivert zemin, mavi cerceve, kritikte turuncu).
+# dunst istek uzerine baslar (ilk bildirimde D-Bus ile), bos masaustunde RAM harcamaz.
+[global]
+    monitor = 0
+    follow = none
+    width = (200, 360)
+    height = (0, 200)
+    origin = top-right
+    offset = (12, 44)
+    notification_limit = 4
+    progress_bar = true
+    progress_bar_height = 8
+    indicate_hidden = yes
+    transparency = 0
+    separator_height = 2
+    padding = 10
+    horizontal_padding = 12
+    frame_width = 2
+    frame_color = "#2f6fed"
+    separator_color = frame
+    sort = yes
+    idle_threshold = 120
+    font = Inter 10
+    line_height = 0
+    markup = full
+    format = "<b>%s</b>\n%b"
+    alignment = left
+    vertical_alignment = center
+    show_age_threshold = 60
+    ellipsize = middle
+    ignore_newline = no
+    stack_duplicates = true
+    hide_duplicate_count = false
+    show_indicators = yes
+    icon_position = left
+    min_icon_size = 32
+    max_icon_size = 48
+    icon_theme = "Papirus-Dark, Adwaita"
+    enable_recursive_icon_lookup = true
+    sticky_history = yes
+    history_length = 20
+    browser = /usr/bin/xdg-open
+    corner_radius = 6
+    mouse_left_click = close_current
+    mouse_middle_click = do_action, close_current
+    mouse_right_click = close_all
+
+[urgency_low]
+    background = "#0b1f3a"
+    foreground = "#9db4d6"
+    frame_color = "#1d4c9c"
+    timeout = 5
+
+[urgency_normal]
+    background = "#0b1f3a"
+    foreground = "#e6edf7"
+    frame_color = "#2f6fed"
+    timeout = 8
+
+[urgency_critical]
+    background = "#0b1f3a"
+    foreground = "#ffffff"
+    frame_color = "#f28c28"
+    timeout = 0

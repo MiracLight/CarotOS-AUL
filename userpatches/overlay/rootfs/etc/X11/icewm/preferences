@@ -1,13 +1,111 @@
 # CarotOS-AUL IceWM sistem tercihleri (/etc/X11/icewm/preferences)
-# Anahtar adları icewm 3.7.4-1 varsayılan preferences dosyasından doğrulandı.
-# Tema ayrı dosyada: /etc/X11/icewm/theme
+# Anahtar adlari icewm 3.7.4-1 varsayilan preferences dosyasindan dogrulandi.
+# Gorunum (renk, yazi tipi, piksel haritasi) tema dosyasindadir:
+#   /etc/X11/icewm/theme -> /usr/share/icewm/themes/CarotOS/default.theme
+# Gorev cubugu izleyicileri (CPU/MEM/Net) varsayilan KAPALI; Kisisellestir > Panel gostergeleri ile acilir.
+# Pil (APM) otomatik: yalniz pil algilanirsa gorunur.
 
-# Görev çubuğu: hafif tut
-TaskBarShowMailboxStatus=0
-TaskBarShowNetStatus=0
-TaskBarShowCPUStatus=1
+# ---- Gorev cubugu (alt, 44 px; yukseklik tema piksellerinden gelir) ------
+ShowTaskBar=1
+TaskBarAtTop=0
+TaskBarShowStartMenu=1
+TaskBarShowWindowListMenu=0
+TaskBarShowShowDesktopButton=0
+TaskBarShowCollapseButton=0
+TaskBarShowWindows=1
+TaskBarShowWindowIcons=1
+TaskBarShowWindowTitles=1
+TaskBarShowAllWindows=0
+TaskBarDoubleHeight=0
+TaskBarLaunchOnSingleClick=1
+TaskbarButtonWidthDivisor=6
+TaskBarShowTray=1
+TaskBarEnableSystemTray=1
 TaskBarShowClock=1
-TimeFormat="%H:%M"
+TaskBarShowCPUStatus=0
+TaskBarShowMEMStatus=0
+TaskBarShowNetStatus=0
+TaskBarShowMailboxStatus=0
+TaskBarShowAPMStatus=0
+TaskBarShowAPMAuto=1
+ShowAddressBar=0
+# Izleyiciler acilirsa (Kisisellestir > Gorev cubugu): dar grafik, seyrek ornek (dusuk CPU/RAM)
+TaskBarCPUSamples=24
+TaskBarMEMSamples=16
+TaskBarNetSamples=24
+TaskBarCPUDelay=1000
+TaskBarMEMDelay=2000
+TaskBarNetDelay=1000
+TaskBarShowAPMGraph=0
+TaskBarShowAPMTime=0
 
-# Geçici arka plan rengi (wallpaper tasarlanana kadar siyah ekran görünmesin)
-DesktopBackgroundColor="rgb:1E/3A/5F"
+# Calisma alanlari: 4 adet var ama dugmeleri gizli (gorev cubugu sade kalsin).
+# Gecis: Super+1..4, Alt+Ctrl+Sol/Sag, gorev cubugunda fare tekerlegi.
+TaskBarShowWorkspaces=0
+# Calisma alani dugmeleri acilirsa: onizlemesiz, yalniz numara (dar ve panel gorseliyle uyumlu)
+PagerShowPreview=0
+WorkspaceNames="1", "2", "3", "4"
+ShowWorkspaceStatus=1
+
+# Saat: 24 saat; imlec uzerinde tam tarih (Turkce locale ile gun/ay adi Turkce)
+# Bastaki/sondaki bosluk saatin sag kenara yapismasini onler (ekran tasmasinda kesilmesin).
+TimeFormat=" %a %d %b   %H:%M "
+DateFormat="%A, %d %B %Y"
+# Menu gecikmeleri kisaltildi (varsayilan 40/300 ms alt menuleri agir hissettiriyordu)
+MenuActivateDelay=10
+# Menu gecikmeleri kisaltildi (varsayilan 40/300 ms alt menuleri agir hissettiriyordu)
+SubmenuMenuActivateDelay=120
+ToolTipDelay=400
+
+# ---- Baslat menusu: yalnizca /etc/X11/icewm/menu icerigi ---------------
+ShowProgramsMenu=0
+ShowRun=0
+ShowWindowList=0
+ShowSettingsMenu=0
+ShowThemesMenu=0
+ShowFocusModeMenu=0
+ShowHelp=0
+ShowAbout=0
+MenuMouseTracking=1
+# Guc islemleri menu dosyasindaki "Guc" blogunda (icesh logout/reboot/shutdown);
+# yerlesik "Logout..." alt menusu ayni isi yaptigi icin kapali.
+ShowLogoutMenu=0
+ShowLogoutSubMenu=0
+
+# ---- Guc ve kilit (parolasiz: logind yerel oturuma izin verir) ---------
+ConfirmLogout=1
+LockCommand="slock"
+ShutdownCommand="systemctl poweroff"
+RebootCommand="systemctl reboot"
+SuspendCommand="systemctl suspend"
+# LogoutCommand bos birakildi: icewm oturumu kendisi kapatir (icesh logout).
+
+# ---- Klavye ------------------------------------------------------------
+# Sol Super baslat menusunu, sag Super pencere listesini acar (Win95Keys).
+Win95Keys=1
+KeySysShowDesktop="Super+d"
+KeySysWorkspace1="Super+1"
+KeySysWorkspace2="Super+2"
+KeySysWorkspace3="Super+3"
+KeySysWorkspace4="Super+4"
+KeySysWorkspace1TakeWin="Super+Shift+1"
+KeySysWorkspace2TakeWin="Super+Shift+2"
+KeySysWorkspace3TakeWin="Super+Shift+3"
+KeySysWorkspace4TakeWin="Super+Shift+4"
+
+# ---- Simgeler: Papirus (varsa) once, sonra hicolor. "*" yerine acik liste
+# tum temalari taramaz (daha az RAM/acilis suresi). Papirus-Dark yoksa
+# hicolor'a duser; CarotOS uygulama simgeleri hicolor'dadir.
+IconThemes="Papirus-Dark:Papirus:hicolor"
+
+# ---- Pencere davranisi -------------------------------------------------
+ClickToFocus=1
+HideBordersMaximized=1
+OpaqueMove=1
+OpaqueResize=0
+SnapMove=1
+ShowMoveSizeStatus=1
+ToolTipIcon=1
+
+# Yedek masaustu rengi (duvar kagidi pcmanfm --desktop ile gelir)
+DesktopBackgroundColor="rgb:00/12/39"

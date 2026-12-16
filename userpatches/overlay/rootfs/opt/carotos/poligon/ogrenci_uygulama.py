@@ -12,7 +12,9 @@ from __future__ import annotations
 import sys
 import json
 import os
+import shutil
 import threading
+import traceback
 from pathlib import Path
 
 import gi
@@ -22,9 +24,24 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gtk, GLib, GdkPixbuf  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ogrenci_istemci import BaglantiHatasi, GOREVLER_DIZINI, PoligonIstemci  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ortak"))  # ortak grafit tema
+from ogrenci_istemci import BaglantiHatasi, GOREVLER_DIZINI, PoligonIstemci, ogretmen_adresi  # noqa: E402
 import gecmis_defteri  # noqa: E402
 import kullanici_defteri  # noqa: E402
+import gorunum_ayari as _gorunum  # noqa: E402
+import dil_koprusu as _dil  # noqa: E402
+import tema  # noqa: E402
+
+
+# Sunucunun /katil ret kodlari -> METIN anahtari (ogrenci kendi dilinde gorur)
+KATIL_HATA_ANAHTARI = {
+    "yanlış şifre": "katil_yanlis_sifre",
+    "cok_fazla_deneme": "katil_cok_deneme",
+    "isim_alinmis": "katil_isim_alinmis",
+    "geçersiz isim": "katil_isim_gecersiz",
+    "sinif_dolu": "katil_sinif_dolu",
+    "adres_siniri": "katil_adres_siniri",
+}
 
 
 def _gorev_sudo_gerektirir_mi(gorev_id: str) -> bool:
@@ -42,30 +59,154 @@ def _gorev_sudo_gerektirir_mi(gorev_id: str) -> bool:
     return veri.get("dogrulama", {}).get("tur") in ("ufw_engeli", "fail2ban_durumu")
 
 
+# Gorevin "arac" alani bir komut degilse (veri/log gorevleri) kurulu olup olmadigina bakilmaz.
+_ARAC_KOMUT_DEGIL = {"carotpot", "hash"}
+
+
+def _gorev_araci_kurulu_mu(gorev_id: str) -> bool:
+    """CarotOS-AUL hafif imajinda tshark, john, sqlmap, file gibi araclar
+    kurulu gelmeyebilir. Bireysel rastgele secim, aracin kurulu olmadigi
+    bir gorevi ogrenciye vermesin (Magaza'dan kurulunca havuza kendiliginden girer)."""
+    try:
+        veri = json.loads((GOREVLER_DIZINI / f"{gorev_id}.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return True
+    arac = str(veri.get("arac", "")).strip()
+    if not arac or arac in _ARAC_KOMUT_DEGIL:
+        return True
+    return shutil.which(arac) is not None
+
+
 def _bireysel_havuz() -> list:
     """Bireysel modun rastgele seçim yapacağı görev dosyalarının listesi:
-    şablon hariç, sudo gerektiren savunma görevleri hariç."""
-    return [
+    şablon hariç, sudo gerektiren savunma görevleri hariç, aracı kurulu
+    olmayanlar hariç (hepsi elenirse araç filtresi uygulanmaz)."""
+    havuz = [
         g for g in sorted(GOREVLER_DIZINI.glob("*.json"))
         if g.stem != "sablon-ve-ornek" and not _gorev_sudo_gerektirir_mi(g.stem)
     ]
+    kurulu = [g for g in havuz if _gorev_araci_kurulu_mu(g.stem)]
+    return kurulu or havuz
+
+def _css_olcekle(css, s):
+    """CSS'teki piksel degerlerini s (0.65-1.0) ile carpar ve temel yazi
+    boyutunu ayni oranda kucultur. s >= 1 ise HICBIR sey degismez; yani
+    normal ekranlarda gorunum eskisiyle birebir ayni kalir. 1px cizgiler
+    ile 100px ustu degerler (tam yuvarlak kose) oldugu gibi birakilir."""
+    if s >= 0.999:
+        return css
+    import re
+
+    def _px(eslesme):
+        deger = float(eslesme.group(1))
+        if deger <= 1 or deger >= 100:
+            return eslesme.group(0)
+        return "%dpx" % max(1, round(deger * s))
+
+    css = re.sub(r"(\d+(?:\.\d+)?)px", _px, css)
+    boyut = 10.0
+    try:
+        ayar = Gtk.Settings.get_default().get_property("gtk-font-name") or ""
+        boyut = float(ayar.rsplit(" ", 1)[-1])
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return css + "\n window { font-size: %.1fpt; }\n" % (boyut * s)
+
+
+def _ic_kaydirmalari_olcekle(pencere, s):
+    """Ic kaydirma alanlarinin KODDA sabit yazilmis en-kucuk yuksekliklerini
+    (set_min_content_height) ayni oranla kucultur. Bu degerler CSS'te
+    olmadigi icin yazi olcegiyle birlikte kuculmuyor ve kucuk ekranda
+    pencere yuksekligini tek baslarina sisiriyorlardi. Taban deger bir kez
+    saklanir; boylece her turda ustune ustune kucultulmez."""
+    def gez(w):
+        if isinstance(w, Gtk.ScrolledWindow):
+            taban = getattr(w, "_taban_min_yukseklik", None)
+            if taban is None:
+                taban = w.get_min_content_height()
+                w._taban_min_yukseklik = taban
+            if taban > 0:
+                w.set_min_content_height(max(80, int(round(taban * s))))
+        if isinstance(w, Gtk.Container):
+            for c in w.get_children():
+                gez(c)
+    gez(pencere)
+
+
+def _olcek_uygula(pencere, icerik, taban_g, taban_y):
+    """Pencereyi ekrana sigdirir: yazi, bosluk ve liste yukseklikleri
+    birlikte, ayni oranda kuculur -- oranlar bozulmaz.
+
+    Olcek =  min(1, ekran_sinirlari / icerigin gercek en kucuk boyutu),
+    alt sinir 0.85. Ekran yetiyorsa olcek 1.00'dir ve GORUNUM DEGISMEZ;
+    yani yazi boyutu en fazla mevcut boyut kadardir. Kodda sabit yazilmis
+    bosluklar CSS ile kuculmedigi icin tek bir carpan yetmiyor, bu yuzden
+    olcup yineliyoruz. 0.85'in altina inilmez (yazi okunmaz olurdu); artan
+    fark dikey kaydirma cubuguyla karsilanir.
+
+    ONEMLI: pencere ekrana ciktiktan SONRA cagrilmali. __init__ icinde
+    olcmek yanlis sonuc veriyor, cunku Notebook/Stack sayfalari henuz
+    gerceklenmedigi icin icerik oldugundan kucuk olculuyor."""
+    try:
+        from gi.repository import Gdk
+        ekran = Gdk.Display.get_default()
+        monitor = ekran.get_primary_monitor() or ekran.get_monitor(0)
+        alan = monitor.get_workarea()
+        sinir_g, sinir_y = alan.width - 40, alan.height - 80
+
+        for _tur in range(6):
+            en_kucuk = icerik.get_preferred_size()[0]
+            istek_g = max(taban_g, en_kucuk.width)
+            istek_y = max(taban_y, en_kucuk.height)
+            if istek_g <= sinir_g and istek_y <= sinir_y:
+                break
+            oran = min(sinir_g / istek_g, sinir_y / istek_y) * 0.98
+            s = max(0.85, min(1.0, pencere._olcek * oran))
+            if abs(s - pencere._olcek) < 0.005:
+                break
+            pencere._olcek = s
+            pencere._css_uygula()
+            _ic_kaydirmalari_olcekle(pencere, s)
+
+        en_kucuk = icerik.get_preferred_size()[0]
+        g = min(max(taban_g, en_kucuk.width), sinir_g)
+        y = min(max(taban_y, en_kucuk.height), sinir_y)
+        if pencere.get_realized():
+            pencere.resize(g, y)
+        else:
+            pencere.set_default_size(g, y)
+    except Exception:  # noqa: BLE001 -- olcum basarisizsa taban boyut kalsin
+        pencere.set_default_size(taban_g, taban_y)
+    return False
+
+
+def _olcek_planla(pencere, icerik, taban_g, taban_y):
+    """Olcegi pencere gorundukten sonra, birkac turda hesaplar.
+
+    Tek tur yetmiyor: CSS ve liste yuksekligi degisince GTK yeni boyut
+    istegini hemen degil, bir sonraki dongude hesapliyor. Uc kisa tur,
+    olculen boyutun oturmasina izin veriyor."""
+    pencere._olcek_turu = 0
+
+    def _adim():
+        _olcek_uygula(pencere, icerik, taban_g, taban_y)
+        pencere._olcek_turu += 1
+        return pencere._olcek_turu < 3
+
+    GLib.timeout_add(150, _adim, priority=GLib.PRIORITY_LOW)
+
 
 def _sistem_dilini_belirle() -> str:
-    """Uygulama ilk açıldığında hangi dille başlayacağını belirler:
-    sistem dili Türkçe ise 'tr', başka HERHANGİ bir dilse (ya da hiç
-    belirlenemiyorsa) 'en'. LC_ALL/LC_MESSAGES/LANG/LANGUAGE ortam
-    değişkenlerine bakılıyor -- GTK/gettext'in de kullandığı standart
-    öncelik sırası bu. Kullanıcı yine de sağ üstteki dil düğmesiyle
-    istediği an değiştirebiliyor, bu sadece AÇILIŞ varsayılanı."""
-    for degisken in ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"):
-        if os.environ.get(degisken, "").lower().startswith("tr"):
-            return "tr"
-    return "en"
+    """Uygulama ilk açıldığında hangi dille başlayacağını belirler: kayıtlı seçim
+    (geçerliyse) > sistem dili (etkin bir dilse) > İngilizce. Kullanıcı yine de sol
+    alttaki dil kutusuyla istediği an değiştirebilir (seçim kaydedilir)."""
+    return _dil.baslangic_dili(_gorunum.dil_oku())
 
 
-METIN = {
+_METIN_HAM = {
     "tr": {
         "baslik": "CarotOS Poligon",
+        "hata_gorev_yok": "Öğretmen henüz bir görev açmadı",
         "baglan_sekme": "Odaya Katıl",
         "ogretmen_adres": "Öğretmen Adresi (IP)",
         "oda_kodu": "Oda Kodu",
@@ -74,6 +215,14 @@ METIN = {
         "baglan": "Katıl",
         "baglaniyor": "Bağlanıyor…",
         "hata_alan": "Tüm alanları doldur",
+        "hata_adres": "Öğretmen adresi geçersiz. Örnek: 192.168.1.10",
+        "katil_yanlis_sifre": "Oda şifresi yanlış",
+        "katil_cok_deneme": "Çok fazla yanlış deneme. Bir dakika bekle.",
+        "katil_isim_alinmis": "Bu isim bu sınıfta kullanılıyor",
+        "katil_isim_gecersiz": "Bu isim kullanılamaz. Başka bir isim yaz.",
+        "katil_sinif_dolu": "Sınıf dolu",
+        "katil_adres_siniri": "Bu adresten çok fazla katılım var",
+        "gorev_yuklenemedi": "Yeni soru yüklenemedi; yeniden deneniyor.",
         "hata_baglanti": "Öğretmen sunucusuna ulaşılamıyor",
         "gorev_yuklendi": "Görev yüklendi, hedef hazırlanıyor…",
         "guvenlik_paneli_ac": "Güvenlik Paneline Git",
@@ -102,7 +251,7 @@ METIN = {
         "senaryo_basligi": "Senaryo",
         "ipucu_goster": "İpucunu Göster",
         "ipucu_puan_notu": "İpucu kullanırsan bu sorudan yarı puan alırsın.",
-        "cevap_yer_tut": "Bulduğun parolayı buraya yaz",
+        "cevap_yer_tut": "Bulduğun cevabı buraya yaz",
         "gonder": "Gönder",
         "dogru": "✓ Doğru! Görev tamamlandı.",
         "yanlis": "✗ Yanlış, tekrar dene.",
@@ -145,8 +294,17 @@ METIN = {
         "sudo_parola_yer_tut": "Sudo parolan",
         "giris_yap": "Doğrula",
         "iptal": "İptal",
+        "slogan": "Güvenli bir poligonda siber güvenliği uygulayarak öğren.",
+        "hap_bireysel": "Bireysel pratik",
+        "hap_sinif": "Sınıf modu",
+        "hap_bekleme": "Soru bekleniyor",
+        "tema_acik": "Açık tema",
+        "tema_koyu": "Koyu tema",
+        "ctf_dugme": "CTF yarışması",
+        "savunma_dugme": "Savunmacı görünümü",
     },
     "en": {
+        "hata_gorev_yok": "The teacher hasn't opened a task yet",
         "baslik": "CarotOS Poligon",
         "baglan_sekme": "Join Room",
         "ogretmen_adres": "Teacher Address (IP)",
@@ -156,6 +314,14 @@ METIN = {
         "baglan": "Join",
         "baglaniyor": "Connecting…",
         "hata_alan": "Fill in all fields",
+        "hata_adres": "The teacher address is not valid. Example: 192.168.1.10",
+        "katil_yanlis_sifre": "Wrong room password",
+        "katil_cok_deneme": "Too many wrong attempts. Wait a minute.",
+        "katil_isim_alinmis": "This name is already in use in this class",
+        "katil_isim_gecersiz": "This name cannot be used. Enter a different name.",
+        "katil_sinif_dolu": "The class is full",
+        "katil_adres_siniri": "Too many students have joined from this address",
+        "gorev_yuklenemedi": "The new question could not be loaded; retrying.",
         "hata_baglanti": "Cannot reach the teacher's server",
         "gorev_yuklendi": "Task loaded, preparing target…",
         "guvenlik_paneli_ac": "Open Security Panel",
@@ -184,7 +350,7 @@ METIN = {
         "senaryo_basligi": "Scenario",
         "ipucu_goster": "Show Hint",
         "ipucu_puan_notu": "Using the hint gives you half points for this question.",
-        "cevap_yer_tut": "Type the password you found here",
+        "cevap_yer_tut": "Type the answer you found here",
         "gonder": "Submit",
         "dogru": "✓ Correct! Task completed.",
         "yanlis": "✗ Incorrect, try again.",
@@ -227,14 +393,21 @@ METIN = {
         "sudo_parola_yer_tut": "Your sudo password",
         "giris_yap": "Verify",
         "iptal": "Cancel",
+        "slogan": "Learn cyber security hands-on in a safe practice range.",
+        "hap_bireysel": "Solo practice",
+        "hap_sinif": "Class mode",
+        "hap_bekleme": "Waiting for a question",
+        "tema_acik": "Light theme",
+        "tema_koyu": "Dark theme",
+        "ctf_dugme": "CTF contest",
+        "savunma_dugme": "Defender view",
     },
 }
 
-KOYU_ZEMIN = "#0b2e52"
-KART_ZEMIN = "#123a63"
-VURGU = "#378ADA"
-YESIL = "#4a9c78"
-KIRMIZI = "#c0546a"
+# Her dilde METIN[kod][anahtar] guvenle okunur (dil dosyasi, en, tr yedegi): ortak/dil.py
+METIN = _dil.dil_once(_METIN_HAM)
+
+VURGU = _gorunum.VURGU   # ortak/tema.py vurgu anahtari (renkler tema.AKTIF'ten okunur)
 
 
 class PoligonPenceresi(Gtk.Window):
@@ -247,16 +420,17 @@ class PoligonPenceresi(Gtk.Window):
         except GLib.Error:
             pass  # ISO disinda (bagimsiz depodan) calistirilirsa ikon bulunamayabilir
         self.dil = _sistem_dilini_belirle()
+        self.gorunum = _gorunum.gorunum_oku()   # "dark" | "light"
         self._css_saglayici = None
-        self._ikincil_metin_rengi = "#eaf4fc"
-        self._geri_metin_rengi = "#a8c6e0"
         self.istemci: PoligonIstemci | None = None
         self._ipucu_izleyici_id = None
         self.bireysel_mod = False  # True ise öğretmen sunucusuna hiç bağlanılmaz
         self.aktif_kullanici = None  # giriş yapan kullanıcının adı (misafirde None)
 
-        self.set_default_size(560, 480)
+        self._olcek = 1.0  # ekran kucukse __init__ sonunda hesaplanip dusurulur
         self._css_uygula()
+        self.set_default_size(760, 680)
+        self.set_position(Gtk.WindowPosition.CENTER)
 
         self.yigin = Gtk.Stack()
         self.yigin.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
@@ -272,120 +446,192 @@ class PoligonPenceresi(Gtk.Window):
         ana = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         ana.pack_start(self._ust_cubuk_olustur(), False, False, 0)
         ana.pack_start(self.yigin, True, True, 0)
-        self.add(ana)
+        self.yigin.connect("notify::visible-child-name", self._sayfa_degisti)
+        # Kucuk ekranda alt kisimlar disarida kalmasin: icerik kaydirilabilir.
+        kaydirma = Gtk.ScrolledWindow()
+        kaydirma.get_style_context().add_class("pencere-kaydirma")
+        kaydirma.set_shadow_type(Gtk.ShadowType.NONE)
+        kaydirma.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        kaydirma.add(ana)
+        self.add(kaydirma)
 
         self._metinleri_uygula()
         self.yigin.set_visible_child_name("giris")
+        _olcek_planla(self, ana, 760, 640)
 
     # ------------------------------------------------------------------
     def _css_uygula(self):
-        """Sabit koyu tema. Pencere ve kartlar hep aynı marka lacivert
-        paletini kullanır -- tema değiştirme özelliği kaldırıldı."""
+        """Ortak grafit tema (ortak/tema.py) + Poligon'a ozgu siniflar.
+        Ekran kucukse (_olcek < 1) yazi ve bosluklar ayni oranda kucultulur;
+        olcek 1 ise ek saglayici yalnizca Poligon siniflarini tasir."""
+        p = tema.uygula(self.gorunum, VURGU)
+        ek = _gorunum.poligon_css(p)
+        olcek = getattr(self, "_olcek", 1.0)
+        if olcek < 0.999:
+            ek = tema.css(p) + ek
         if self._css_saglayici is None:
             self._css_saglayici = Gtk.CssProvider()
             Gtk.StyleContext.add_provider_for_screen(
                 self.get_screen(), self._css_saglayici,
-                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
             )
-
-        kart_zemin = KART_ZEMIN
-        kart_kenar = "rgba(169, 198, 224, 0.30)"
-        metin_ana = "#eaf4fc"
-        metin_soft = "#a8c6e0"
-        giris_zemin = "#0e3a68"
-        giris_kenar = "rgba(169, 198, 224, 0.25)"
-        ikincil_zemin = "#1a4a7a"
-        ikincil_metin = "#eaf4fc"
-        sohbet_zemin = "#17406e"
-        sohbet_metin = "#eaf4fc"
-        self._ikincil_metin_rengi = "#eaf4fc"
-        self._geri_metin_rengi = "#a8c6e0"
-
-        self._css_saglayici.load_from_data(f"""
-            window {{ background-color: {KOYU_ZEMIN}; }}
-            label {{ color: {metin_ana}; }}
-            .kart {{
-                background-color: {kart_zemin}; border-radius: 10px; padding: 18px;
-                border: 1px solid {kart_kenar};
-            }}
-            .baslik {{ color: {metin_ana}; font-size: 20px; font-weight: 800; }}
-            .baslik-sabit {{ color: #eaf4fc; font-size: 20px; font-weight: 800; }}
-            .etiket {{ color: {metin_soft}; font-size: 13px; }}
-            .durum-dogru {{ color: {YESIL}; font-weight: 700; }}
-            .durum-yanlis {{ color: {KIRMIZI}; font-weight: 700; }}
-            entry {{
-                background-color: {giris_zemin}; color: {metin_ana};
-                border: 1px solid {giris_kenar}; border-radius: 6px;
-            }}
-            button {{ color: {metin_ana}; }}
-            button label {{ color: {metin_ana}; }}
-            button.vurgu {{
-                background-color: {VURGU}; background-image: none;
-                border: none; box-shadow: none;
-                color: white; border-radius: 999px; padding: 6px 16px;
-            }}
-            button.vurgu label {{ color: white; }}
-            button.ikincil {{
-                background-color: {ikincil_zemin}; background-image: none;
-                border: none; box-shadow: none;
-                color: {ikincil_metin}; border-radius: 10px; padding: 10px 16px;
-            }}
-            button.ikincil label {{ color: {ikincil_metin}; }}
-            button.duz {{
-                background-color: transparent; background-image: none;
-                border: none; box-shadow: none;
-                color: {metin_soft}; padding: 4px 10px;
-            }}
-            button.duz label {{ color: {metin_soft}; }}
-            .sohbet-ogretmen {{ background-color: {sohbet_zemin}; color: {sohbet_metin}; border-radius: 8px; padding: 6px 10px; }}
-            .sohbet-ogrenci {{ background-color: {VURGU}; color: white; border-radius: 8px; padding: 6px 10px; }}
-        """.encode())
+        self._css_saglayici.load_from_data(_css_olcekle(ek, olcek).encode())
 
     def _ust_cubuk_olustur(self):
-        cubuk = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        cubuk.set_margin_top(10); cubuk.set_margin_bottom(6)
-        cubuk.set_margin_start(16); cubuk.set_margin_end(16)
+        cubuk = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        cubuk.set_margin_top(14); cubuk.set_margin_bottom(6)
+        cubuk.set_margin_start(24); cubuk.set_margin_end(24)
 
+        logo = _gorunum.logo_bul("ogrenci")
+        if logo:
+            try:
+                cubuk.pack_start(Gtk.Image.new_from_pixbuf(
+                    GdkPixbuf.Pixbuf.new_from_file_at_size(logo, 34, 34)), False, False, 0)
+            except GLib.Error:
+                pass
+        marka = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        marka.set_valign(Gtk.Align.CENTER)
         self.baslik_etiketi = Gtk.Label(xalign=0)
-        self.baslik_etiketi.get_style_context().add_class("baslik-sabit")
-        cubuk.pack_start(self.baslik_etiketi, True, True, 0)
+        tema.sinif(self.baslik_etiketi, "marka")
+        self.marka_alt_etiketi = Gtk.Label(xalign=0)
+        tema.sinif(self.marka_alt_etiketi, "marka-alt")
+        marka.pack_start(self.baslik_etiketi, False, False, 0)
+        marka.pack_start(self.marka_alt_etiketi, False, False, 0)
+        cubuk.pack_start(marka, True, True, 0)
 
-        self.dil_dugmesi = Gtk.Button(label="EN")
-        self.dil_dugmesi.get_style_context().add_class("ikincil")
-        self.dil_dugmesi.connect("clicked", self._dili_degistir)
+        self.tema_dugmesi = Gtk.Button()
+        tema.sinif(self.tema_dugmesi, "kucuk")
+        self.tema_dugmesi.connect("clicked", self._tema_degistir)
+        cubuk.pack_end(self.tema_dugmesi, False, False, 0)
+
+        self.dil_dugmesi = tema.AcilirSecim()
+        tema.sinif(self.dil_dugmesi, "kucuk")
+        for _kod, _ad, _taslak in _dil.etkin_diller():
+            self.dil_dugmesi.append(_kod, _dil.secici_adi(_kod, _ad, _taslak))
+        self.dil_dugmesi.set_active_id(self.dil)
+        self.dil_dugmesi.connect("changed", self._dili_degistir)
         cubuk.pack_end(self.dil_dugmesi, False, False, 0)
+
+        self.hap = tema.DurumHapi()
+        self.hap.set_no_show_all(True)
+        self.hap.hide()
+        cubuk.pack_end(self.hap, False, False, 0)
+
+        # CTF: yalniz sinif modunda (ogretmen sunucusuna bagliyken) gorunur
+        self.ctf_dugmesi = Gtk.Button()
+        tema.sinif(self.ctf_dugmesi, "kucuk")
+        self.ctf_dugmesi.set_no_show_all(True)
+        self.ctf_dugmesi.hide()
+        self.ctf_dugmesi.connect("clicked", self._ctf_ac)
+        cubuk.pack_end(self.ctf_dugmesi, False, False, 0)
+
+        # Savunmaci gorunumu: gorev ekraninda gorunur (sinif ya da bireysel fark etmez; yalniz yerel olaylari okur)
+        self.savunma_dugmesi = Gtk.Button()
+        tema.sinif(self.savunma_dugmesi, "kucuk")
+        self.savunma_dugmesi.set_no_show_all(True)
+        self.savunma_dugmesi.hide()
+        self.savunma_dugmesi.connect("clicked", self._savunma_ac)
+        cubuk.pack_end(self.savunma_dugmesi, False, False, 0)
         return cubuk
 
-    def _dugme_metni_ayarla(self, dugme: Gtk.Button, metin: str, renk: str = "#eaf4fc"):
-        """Buton metnini Pango markup ile renklendirir. CSS sınıf
-        mirasına güvenmek yerine bunu kullanıyoruz -- GTK3'te bazı
-        temalarda buton içi label'a class miras kalmayabiliyor,
-        markup her koşulda garantili çalışıyor."""
-        etiket = dugme.get_child()
-        if etiket is None:
-            etiket = Gtk.Label()
-            dugme.add(etiket)
-            etiket.show()
-        etiket.set_markup(f"<span color='{renk}'>{GLib.markup_escape_text(metin)}</span>")
+    def _sayfa_ekle(self, kutu, ad, genislik=560):
+        """Sayfayi ortalanmis, sinirli genislikte yigina ekler."""
+        kutu.set_halign(Gtk.Align.CENTER)
+        kutu.set_size_request(genislik, -1)
+        self.yigin.add_named(kutu, ad)
 
-    def _dili_degistir(self, _düğme):
-        self.dil = "en" if self.dil == "tr" else "tr"
-        self._metinleri_uygula()
+    def _sayfa_degisti(self, *_):
+        """Ust sagdaki durum hapi: yalniz gorev ve bekleme ekraninda gorunur."""
+        m = METIN[self.dil]
+        ad = self.yigin.get_visible_child_name()
+        if ad == "gorev":
+            self.hap.ayarla(m["hap_bireysel"] if self.bireysel_mod else m["hap_sinif"], "acik")
+            self.hap.show(); self.hap.e.show()
+        elif ad == "bekleme":
+            self.hap.ayarla(m["hap_bekleme"], "uyari")
+            self.hap.show(); self.hap.e.show()
+        else:
+            self.hap.hide()
+        sinifta = ad in ("gorev", "bekleme") and not self.bireysel_mod and self.istemci is not None
+        self.ctf_dugmesi.set_visible(sinifta)
+        self.savunma_dugmesi.set_visible(ad in ("gorev", "bekleme"))
+
+    def _ctf_ac(self, _dugme):
+        """CTF penceresini acar (tek ornek). Sunucu hakemdir; bkz. ctf_pencere.py."""
+        if self.istemci is None or self.istemci.bireysel_mod:
+            return
+        if getattr(self, "_ctf_penceresi", None) is not None:
+            self._ctf_penceresi.present()
+            return
+        from ctf_istemci import CtfIstemci
+        import ctf_pencere
+        self._ctf_penceresi = ctf_pencere.pencere_olustur(
+            CtfIstemci(self.istemci), self.dil, self.istemci.ogrenci_adi, self.gorunum)
+        self._ctf_penceresi.connect("destroy", lambda *_: setattr(self, "_ctf_penceresi", None))
+        self._ctf_penceresi.show_all()
+
+    def _savunma_ac(self, _dugme):
+        """Savunmaci gorunumunu acar (tek ornek). Yalniz sahte servislerin olay gunlugunu okur."""
+        if getattr(self, "_savunma_penceresi", None) is not None:
+            self._savunma_penceresi.present()
+            return
+        import savunma_pencere
+        self._savunma_penceresi = savunma_pencere.pencere_olustur(self.dil, self.gorunum)
+        self._savunma_penceresi.connect("destroy", lambda *_: setattr(self, "_savunma_penceresi", None))
+        self._savunma_penceresi.show_all()
+
+    def _savunma_penceresini_kapat(self):
+        if getattr(self, "_savunma_penceresi", None) is not None:
+            self._savunma_penceresi.destroy()
+            self._savunma_penceresi = None
+
+    def _ctf_penceresini_kapat(self):
+        if getattr(self, "_ctf_penceresi", None) is not None:
+            self._ctf_penceresi.destroy()
+            self._ctf_penceresi = None
+
+    def _dugme_metni_ayarla(self, dugme: Gtk.Button, metin: str):
+        """Dugme metni; renk ortak temanin CSS'inden gelir."""
+        dugme.set_label(metin)
+
+    def _dili_degistir(self, kutu):
+        yeni = kutu.get_active_id()
+        if yeni and yeni != self.dil and _dil.gecerli_dil(yeni):
+            self.dil = yeni
+            _gorunum.dil_yaz(yeni)
+            # Açık görev bozulmasın: dosya ve ipucu komutları görev başlarken sabitlendi; yeni dil
+            # yalnızca SONRAKİ görevde etkili olur (bkz. terim_sozlugu.py).
+            if self.istemci is not None:
+                self.istemci.arayuz_dili = yeni
+            self._metinleri_uygula()
+
+    def _tema_degistir(self, _düğme):
+        self.gorunum = "light" if self.gorunum == "dark" else "dark"
+        _gorunum.gorunum_yaz(self.gorunum)
+        self._css_uygula()
+        self._metinleri_uygula()   # sabit renkli markup'lar yeni paletle yenilenir
+        self.queue_draw()
 
     def _metinleri_uygula(self):
         m = METIN[self.dil]
         self.baslik_etiketi.set_text(m["baslik"])
-        self.dil_dugmesi.set_label("TR" if self.dil == "en" else "EN")
+        self.marka_alt_etiketi.set_text(self.aktif_kullanici or "")
+        self.tema_dugmesi.set_label(m["tema_acik"] if self.gorunum == "dark" else m["tema_koyu"])
+        self.ctf_dugmesi.set_label(m["ctf_dugme"])
+        self.savunma_dugmesi.set_label(m["savunma_dugme"])
+        if getattr(self, "_savunma_penceresi", None) is not None:
+            self._savunma_penceresi.dil_ayarla(self.dil)
+        self.slogan_etiketi.set_text(m["slogan"])
         self.mod_baslik_etiketi.set_text(m["mod_secim_basligi"])
-        self._dugme_metni_ayarla(self.bireysel_dugmesi, m["bireysel_dugme"], "white")
+        self._dugme_metni_ayarla(self.bireysel_dugmesi, m["bireysel_dugme"])
         self.bireysel_aciklama_etiketi.set_text(m["bireysel_aciklama"])
-        self._dugme_metni_ayarla(self.sinif_mod_dugmesi, m["sinif_mod_dugme"], "white")
+        self._dugme_metni_ayarla(self.sinif_mod_dugmesi, m["sinif_mod_dugme"])
         self.sinif_mod_aciklama_etiketi.set_text(m["sinif_mod_aciklama"])
-        self._dugme_metni_ayarla(self.geri_dugmesi_sinif, m["geri"], self._geri_metin_rengi)
-        self._dugme_metni_ayarla(self.geri_dugmesi_bireysel, m["geri"], self._geri_metin_rengi)
+        self._dugme_metni_ayarla(self.geri_dugmesi_sinif, m["geri"])
+        self._dugme_metni_ayarla(self.geri_dugmesi_bireysel, m["geri"])
         self.bireysel_bilgi_etiketi.set_text(m["bireysel_bilgi"])
         self._gecmis_ozetini_yenile()
-        self._dugme_metni_ayarla(self.teste_basla_dugmesi, m["teste_basla"], "white")
+        self._dugme_metni_ayarla(self.teste_basla_dugmesi, m["teste_basla"])
         self.zorluk_baslik_etiketi.set_text(m["zorluk_secimi"])
         self.zorluk_kolay_radio.set_label(m["zorluk_kolay"])
         self.zorluk_orta_radio.set_label(m["zorluk_orta"])
@@ -407,21 +653,21 @@ class PoligonPenceresi(Gtk.Window):
         self.bekleme_aciklama_etiketi.set_text(m["soru_bekleniyor_aciklama"])
         # Giriş sistemi ekranları
         self.giris_baslik_etiketi.set_text(m["giris_secim_basligi"])
-        self._dugme_metni_ayarla(self.misafir_dugmesi, m["misafir_dugme"], "white")
+        self._dugme_metni_ayarla(self.misafir_dugmesi, m["misafir_dugme"])
         self.misafir_aciklama_etiketi.set_text(m["misafir_aciklama"])
         self._dugme_metni_ayarla(self.kullanici_olustur_dugmesi, m["kullanici_olustur_dugme"])
         self._dugme_metni_ayarla(self.kullanici_giris_dugmesi, m["kullanici_giris_dugme"])
         self.olustur_baslik_etiketi.set_text(m["olustur_baslik"])
         self.olustur_ad_girisi.set_placeholder_text(m["olustur_ad_yer_tut"])
         self.olustur_sifre_girisi.set_placeholder_text(m["okul_no_yer_tut"])
-        self._dugme_metni_ayarla(self.olustur_buton, m["olustur_buton"], "white")
+        self._dugme_metni_ayarla(self.olustur_buton, m["olustur_buton"])
         self.kullanici_giris_baslik_etiketi.set_text(m["kullanici_giris_baslik"])
         self.giris_ad_combo.get_child().set_placeholder_text(m["giris_ad_yer_tut"])
         self.giris_sifre_girisi.set_placeholder_text(m["okul_no_yer_tut"])
-        self._dugme_metni_ayarla(self.kullanici_giris_buton, m["kullanici_giris_buton"], "white")
-        self._dugme_metni_ayarla(self.olustur_geri_dugmesi, m["geri"], self._geri_metin_rengi)
-        self._dugme_metni_ayarla(self.giris_geri_dugmesi, m["geri"], self._geri_metin_rengi)
-        self._dugme_metni_ayarla(self.kullanici_degistir_dugmesi, m["kullanici_degistir"], self._geri_metin_rengi)
+        self._dugme_metni_ayarla(self.kullanici_giris_buton, m["kullanici_giris_buton"])
+        self._dugme_metni_ayarla(self.olustur_geri_dugmesi, m["geri"])
+        self._dugme_metni_ayarla(self.giris_geri_dugmesi, m["geri"])
+        self._dugme_metni_ayarla(self.kullanici_degistir_dugmesi, m["kullanici_degistir"])
         if self.aktif_kullanici:
             self.hos_geldin_etiketi.set_text(m["hos_geldin"].format(ad=self.aktif_kullanici))
         else:
@@ -455,6 +701,11 @@ class PoligonPenceresi(Gtk.Window):
             if aralik:
                 senaryo = senaryo.replace("{aralik}", aralik)
                 ipucu = ipucu.replace("{aralik}", aralik)
+            # CarotPot laboratuvarı görevleri: {kullanici}, {tuzaklar}, {sayi}
+            if self.istemci:
+                for _anahtar, _deger in self.istemci.metin_degiskenleri().items():
+                    senaryo = senaryo.replace(_anahtar, _deger)
+                    ipucu = ipucu.replace(_anahtar, _deger)
             # Sınıf hedef adresi 127.0.0.1 dışıysa (öğretmen "IP ve Adres"
             # ile belirlediyse) senaryo/ipucu metninde de onu göster.
             _bind = getattr(self.istemci, "gercek_bind_adres", "127.0.0.1") if self.istemci else "127.0.0.1"
@@ -468,7 +719,13 @@ class PoligonPenceresi(Gtk.Window):
                 _baslik = m["soru_basligi_bicimi"].format(n=_no, b=_baslik)
             self.gorev_baslik_etiketi.set_text(_baslik)
             self._ipucu_metni = ipucu
+            _zorluk = getattr(self.istemci, "zorluk", "orta") if self.istemci else "orta"
+            tema.rozet_ayarla(self.arac_rozeti, str(self.gorev_verisi.get("arac", "")), "vurgu")
+            tema.rozet_ayarla(self.zorluk_rozeti, m.get(f"zorluk_{_zorluk}", _zorluk), "gri")
+            _puan = self.istemci.aktif_puan() if self.istemci else 0
+            tema.rozet_ayarla(self.puan_rozeti, f"{_puan} {m['puan']}", "yesil")
         self._sonuc_etiketini_guncelle()
+        self._sayfa_degisti()
 
     def _gecmis_ozetini_yenile(self):
         """Bireysel mod başlangıç ekranındaki kalıcı geçmiş özetini
@@ -489,35 +746,47 @@ class PoligonPenceresi(Gtk.Window):
     def _giris_sayfasi_olustur(self):
         """Açılıştaki ilk ekran: Misafir / Kullanıcı oluştur / Kullanıcı girişi."""
         kutu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        kutu.set_margin_top(44); kutu.set_margin_start(40); kutu.set_margin_end(40)
+        kutu.set_margin_top(32); kutu.set_margin_start(40); kutu.set_margin_end(40)
+
+        logo = _gorunum.logo_bul("ogrenci")
+        if logo:
+            try:
+                buyuk = Gtk.Image.new_from_pixbuf(
+                    GdkPixbuf.Pixbuf.new_from_file_at_size(logo, 96, 96))
+                buyuk.set_halign(Gtk.Align.CENTER)
+                kutu.pack_start(buyuk, False, False, 0)
+            except GLib.Error:
+                pass
+        self.slogan_etiketi = Gtk.Label(xalign=0.5, wrap=True)
+        self.slogan_etiketi.set_justify(Gtk.Justification.CENTER)
+        tema.sinif(self.slogan_etiketi, "soluk")
+        kutu.pack_start(self.slogan_etiketi, False, False, 0)
 
         self.giris_baslik_etiketi = Gtk.Label(xalign=0.5)
-        self.giris_baslik_etiketi.get_style_context().add_class("baslik-sabit")
+        self.giris_baslik_etiketi.get_style_context().add_class("kart-baslik")
         kutu.pack_start(self.giris_baslik_etiketi, False, False, 8)
 
         self.misafir_dugmesi = Gtk.Button()
-        self.misafir_dugmesi.get_style_context().add_class("vurgu")
+        self.misafir_dugmesi.get_style_context().add_class("ana")
         self.misafir_dugmesi.set_size_request(-1, 52)
         self.misafir_dugmesi.connect("clicked", self._misafir_secildi)
         kutu.pack_start(self.misafir_dugmesi, False, False, 0)
 
         self.misafir_aciklama_etiketi = Gtk.Label(xalign=0.5, wrap=True)
-        self.misafir_aciklama_etiketi.get_style_context().add_class("etiket")
+        self.misafir_aciklama_etiketi.get_style_context().add_class("soluk")
         kutu.pack_start(self.misafir_aciklama_etiketi, False, False, 0)
 
         self.kullanici_olustur_dugmesi = Gtk.Button()
-        self.kullanici_olustur_dugmesi.get_style_context().add_class("ikincil")
         self.kullanici_olustur_dugmesi.set_size_request(-1, 48)
         self.kullanici_olustur_dugmesi.connect("clicked", self._kullanici_olustur_ekrani)
         kutu.pack_start(self.kullanici_olustur_dugmesi, False, False, 8)
 
         self.kullanici_giris_dugmesi = Gtk.Button()
-        self.kullanici_giris_dugmesi.get_style_context().add_class("ikincil")
         self.kullanici_giris_dugmesi.set_size_request(-1, 48)
         self.kullanici_giris_dugmesi.connect("clicked", self._kullanici_giris_ekrani)
         kutu.pack_start(self.kullanici_giris_dugmesi, False, False, 0)
 
-        self.yigin.add_named(kutu, "giris")
+        self._sayfa_ekle(kutu, "giris")
 
     def _kullanici_olustur_sayfasi_olustur(self):
         kutu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -529,10 +798,10 @@ class PoligonPenceresi(Gtk.Window):
         kutu.pack_start(self.olustur_geri_dugmesi, False, False, 0)
 
         kart = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        kart.get_style_context().add_class("kart")
+        tema.sinif(kart, "kart kart-dolgu")
 
         self.olustur_baslik_etiketi = Gtk.Label(xalign=0)
-        self.olustur_baslik_etiketi.get_style_context().add_class("baslik")
+        self.olustur_baslik_etiketi.get_style_context().add_class("kart-baslik")
         kart.pack_start(self.olustur_baslik_etiketi, False, False, 0)
 
         self.olustur_ad_girisi = Gtk.Entry()
@@ -544,16 +813,16 @@ class PoligonPenceresi(Gtk.Window):
         kart.pack_start(self.olustur_sifre_girisi, False, False, 0)
 
         self.olustur_buton = Gtk.Button()
-        self.olustur_buton.get_style_context().add_class("vurgu")
+        self.olustur_buton.get_style_context().add_class("ana")
         self.olustur_buton.connect("clicked", self._kullaniciyi_olustur)
         kart.pack_start(self.olustur_buton, False, False, 6)
 
         self.olustur_durum_etiketi = Gtk.Label(xalign=0, wrap=True)
-        self.olustur_durum_etiketi.get_style_context().add_class("etiket")
+        self.olustur_durum_etiketi.get_style_context().add_class("soluk")
         kart.pack_start(self.olustur_durum_etiketi, False, False, 0)
 
         kutu.pack_start(kart, False, False, 0)
-        self.yigin.add_named(kutu, "kullanici_olustur")
+        self._sayfa_ekle(kutu, "kullanici_olustur")
 
     def _kullanici_giris_sayfasi_olustur(self):
         kutu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -565,10 +834,10 @@ class PoligonPenceresi(Gtk.Window):
         kutu.pack_start(self.giris_geri_dugmesi, False, False, 0)
 
         kart = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        kart.get_style_context().add_class("kart")
+        tema.sinif(kart, "kart kart-dolgu")
 
         self.kullanici_giris_baslik_etiketi = Gtk.Label(xalign=0)
-        self.kullanici_giris_baslik_etiketi.get_style_context().add_class("baslik")
+        self.kullanici_giris_baslik_etiketi.get_style_context().add_class("kart-baslik")
         kart.pack_start(self.kullanici_giris_baslik_etiketi, False, False, 0)
 
         # Düzenlenebilir açılır liste: sağdaki ok önceden oluşturulmuş
@@ -581,16 +850,16 @@ class PoligonPenceresi(Gtk.Window):
         kart.pack_start(self.giris_sifre_girisi, False, False, 0)
 
         self.kullanici_giris_buton = Gtk.Button()
-        self.kullanici_giris_buton.get_style_context().add_class("vurgu")
+        self.kullanici_giris_buton.get_style_context().add_class("ana")
         self.kullanici_giris_buton.connect("clicked", self._kullanici_girisi_yap)
         kart.pack_start(self.kullanici_giris_buton, False, False, 6)
 
         self.giris_durum_etiketi = Gtk.Label(xalign=0, wrap=True)
-        self.giris_durum_etiketi.get_style_context().add_class("etiket")
+        self.giris_durum_etiketi.get_style_context().add_class("soluk")
         kart.pack_start(self.giris_durum_etiketi, False, False, 0)
 
         kutu.pack_start(kart, False, False, 0)
-        self.yigin.add_named(kutu, "kullanici_giris")
+        self._sayfa_ekle(kutu, "kullanici_giris")
 
     def _misafir_secildi(self, _düğme):
         self.aktif_kullanici = None
@@ -658,42 +927,46 @@ class PoligonPenceresi(Gtk.Window):
     def _mod_secim_sayfasi_olustur(self):
         """Açılışta gösterilen ilk sayfa: Bireysel mi Sınıf mı."""
         kutu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-        kutu.set_margin_top(50); kutu.set_margin_start(40); kutu.set_margin_end(40)
+        kutu.set_margin_top(36); kutu.set_margin_start(40); kutu.set_margin_end(40)
 
         self.kullanici_degistir_dugmesi = Gtk.Button()
         self.kullanici_degistir_dugmesi.get_style_context().add_class("duz")
+        self.kullanici_degistir_dugmesi.set_halign(Gtk.Align.START)
         self.kullanici_degistir_dugmesi.connect("clicked", lambda _b: self.yigin.set_visible_child_name("giris"))
         kutu.pack_start(self.kullanici_degistir_dugmesi, False, False, 0)
 
         self.hos_geldin_etiketi = Gtk.Label(xalign=0.5, wrap=True)
-        self.hos_geldin_etiketi.get_style_context().add_class("etiket")
+        tema.sinif(self.hos_geldin_etiketi, "soluk")
         kutu.pack_start(self.hos_geldin_etiketi, False, False, 0)
 
         self.mod_baslik_etiketi = Gtk.Label(xalign=0.5)
-        self.mod_baslik_etiketi.get_style_context().add_class("baslik-sabit")
-        kutu.pack_start(self.mod_baslik_etiketi, False, False, 10)
+        tema.sinif(self.mod_baslik_etiketi, "buyuk-baslik")
+        kutu.pack_start(self.mod_baslik_etiketi, False, False, 6)
 
-        self.bireysel_dugmesi = Gtk.Button()
-        self.bireysel_dugmesi.get_style_context().add_class("vurgu")
-        self.bireysel_dugmesi.set_size_request(-1, 56)
-        self.bireysel_dugmesi.connect("clicked", self._bireysel_secildi)
-        kutu.pack_start(self.bireysel_dugmesi, False, False, 0)
+        def secenek(ikon, dugme_ad, aciklama_ad, tikla):
+            kart = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+            tema.sinif(kart, "kart kart-dolgu")
+            ust = Gtk.Box(spacing=14)
+            ust.pack_start(tema.ikon_kutusu(ikon, "vurgu", 46), False, False, 0)
+            dugme = Gtk.Button()
+            tema.sinif(dugme, "ana")
+            dugme.set_size_request(-1, 48)
+            dugme.connect("clicked", tikla)
+            ust.pack_start(dugme, True, True, 0)
+            kart.pack_start(ust, False, False, 0)
+            aciklama = Gtk.Label(xalign=0, wrap=True)
+            tema.sinif(aciklama, "soluk")
+            kart.pack_start(aciklama, False, False, 0)
+            setattr(self, dugme_ad, dugme)
+            setattr(self, aciklama_ad, aciklama)
+            return kart
 
-        self.bireysel_aciklama_etiketi = Gtk.Label(xalign=0.5, wrap=True)
-        self.bireysel_aciklama_etiketi.get_style_context().add_class("etiket")
-        kutu.pack_start(self.bireysel_aciklama_etiketi, False, False, 0)
+        kutu.pack_start(secenek("kisi", "bireysel_dugmesi", "bireysel_aciklama_etiketi",
+                                self._bireysel_secildi), False, False, 0)
+        kutu.pack_start(secenek("ag", "sinif_mod_dugmesi", "sinif_mod_aciklama_etiketi",
+                                self._sinif_modu_secildi), False, False, 0)
 
-        self.sinif_mod_dugmesi = Gtk.Button()
-        self.sinif_mod_dugmesi.get_style_context().add_class("vurgu")
-        self.sinif_mod_dugmesi.set_size_request(-1, 56)
-        self.sinif_mod_dugmesi.connect("clicked", self._sinif_modu_secildi)
-        kutu.pack_start(self.sinif_mod_dugmesi, False, False, 14)
-
-        self.sinif_mod_aciklama_etiketi = Gtk.Label(xalign=0.5, wrap=True)
-        self.sinif_mod_aciklama_etiketi.get_style_context().add_class("etiket")
-        kutu.pack_start(self.sinif_mod_aciklama_etiketi, False, False, 0)
-
-        self.yigin.add_named(kutu, "mod_secimi")
+        self._sayfa_ekle(kutu, "mod_secimi")
 
     def _bireysel_secildi(self, _düğme):
         self.bireysel_mod = True
@@ -717,7 +990,7 @@ class PoligonPenceresi(Gtk.Window):
         kutu.pack_start(self.geri_dugmesi_sinif, False, False, 0)
 
         kart = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        kart.get_style_context().add_class("kart")
+        tema.sinif(kart, "kart kart-dolgu")
 
         self.adres_girisi = Gtk.Entry()
         self.adres_girisi.set_text("127.0.0.1")
@@ -728,16 +1001,16 @@ class PoligonPenceresi(Gtk.Window):
             kart.pack_start(e, False, False, 0)
 
         self.katil_dugmesi = Gtk.Button()
-        self.katil_dugmesi.get_style_context().add_class("vurgu")
+        self.katil_dugmesi.get_style_context().add_class("ana")
         self.katil_dugmesi.connect("clicked", self._odaya_katil)
         kart.pack_start(self.katil_dugmesi, False, False, 6)
 
         self.baglanti_durum_etiketi = Gtk.Label(xalign=0)
-        self.baglanti_durum_etiketi.get_style_context().add_class("etiket")
+        self.baglanti_durum_etiketi.get_style_context().add_class("soluk")
         kart.pack_start(self.baglanti_durum_etiketi, False, False, 0)
 
         kutu.pack_start(kart, False, False, 0)
-        self.yigin.add_named(kutu, "baglanti")
+        self._sayfa_ekle(kutu, "baglanti")
 
         # --- Bireysel mod: sadece "başla" butonu, öğretmen bağlantısı yok ---
         bireysel_kutu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -749,7 +1022,7 @@ class PoligonPenceresi(Gtk.Window):
         bireysel_kutu.pack_start(self.geri_dugmesi_bireysel, False, False, 0)
 
         bireysel_kart = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        bireysel_kart.get_style_context().add_class("kart")
+        tema.sinif(bireysel_kart, "kart kart-dolgu")
 
         self.bireysel_bilgi_etiketi = Gtk.Label(xalign=0.5, wrap=True)
         bireysel_kart.pack_start(self.bireysel_bilgi_etiketi, False, False, 10)
@@ -757,12 +1030,12 @@ class PoligonPenceresi(Gtk.Window):
         # Kalıcı geçmiş özeti -- ~/.local/share/carotos-poligon/gecmis.json
         # üzerinden okunur, dile göre yeniden çizilir (bkz. _metinleri_uygula).
         self.gecmis_ozet_etiketi = Gtk.Label(xalign=0.5, wrap=True)
-        self.gecmis_ozet_etiketi.get_style_context().add_class("etiket")
+        self.gecmis_ozet_etiketi.get_style_context().add_class("soluk")
         bireysel_kart.pack_start(self.gecmis_ozet_etiketi, False, False, 0)
 
         # Zorluk seçimi: Kolay / Orta / Zor (varsayılan Orta)
         self.zorluk_baslik_etiketi = Gtk.Label(xalign=0.5)
-        self.zorluk_baslik_etiketi.get_style_context().add_class("etiket")
+        self.zorluk_baslik_etiketi.get_style_context().add_class("soluk")
         bireysel_kart.pack_start(self.zorluk_baslik_etiketi, False, False, 0)
 
         zorluk_kutu = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -778,13 +1051,13 @@ class PoligonPenceresi(Gtk.Window):
         bireysel_kart.pack_start(zorluk_kutu, False, False, 0)
 
         self.teste_basla_dugmesi = Gtk.Button()
-        self.teste_basla_dugmesi.get_style_context().add_class("vurgu")
+        self.teste_basla_dugmesi.get_style_context().add_class("ana")
         self.teste_basla_dugmesi.set_size_request(-1, 50)
         self.teste_basla_dugmesi.connect("clicked", self._bireysel_baslat)
         bireysel_kart.pack_start(self.teste_basla_dugmesi, False, False, 0)
 
         bireysel_kutu.pack_start(bireysel_kart, False, False, 0)
-        self.yigin.add_named(bireysel_kutu, "bireysel_basla")
+        self._sayfa_ekle(bireysel_kutu, "bireysel_basla")
 
     def _secili_zorluk(self) -> str:
         """Bireysel ekrandaki radyo düğmelerinden seçili zorluğu döner."""
@@ -806,18 +1079,21 @@ class PoligonPenceresi(Gtk.Window):
         istemci = PoligonIstemci("", "", "", "bireysel")  # oda bilgisi kullanılmaz
         istemci.zorluk = self._secili_zorluk()
         gorev = istemci.gorevi_yukle(secilen)
-        istemci.gorevi_baslat()
+        istemci.gorevi_baslat(dil=self.dil)
         self._katildi(istemci, gorev)
 
     def _odaya_katil(self, _düğme):
         m = METIN[self.dil]
         adres = self.adres_girisi.get_text().strip()
-        adres = adres.replace("http://", "").replace("https://", "").rstrip("/")
         kod = self.kod_girisi.get_text().strip()
         sifre = self.sifre_girisi.get_text().strip()
         ad = self.ad_girisi.get_text().strip()
         if not (adres and kod and sifre and ad):
             self.baglanti_durum_etiketi.set_text(m["hata_alan"])
+            return
+        tam_adres = ogretmen_adresi(adres)
+        if tam_adres is None:
+            self.baglanti_durum_etiketi.set_text(m["hata_adres"])
             return
 
         self.baglanti_durum_etiketi.set_text(m["baglaniyor"])
@@ -825,12 +1101,11 @@ class PoligonPenceresi(Gtk.Window):
 
         def arka_planda():
             try:
-                istemci = PoligonIstemci(
-                    f"http://{adres}:8642", kod, sifre, ad
-                )
+                istemci = PoligonIstemci(tam_adres, kod, sifre, ad)
+                istemci.eszamansiz_bildirim = True   # ilerleme bildirimi arayuzu bekletmesin
                 basarili, hata_mesaji = istemci.katil()
                 if not basarili:
-                    GLib.idle_add(self._katilma_reddedildi, hata_mesaji)
+                    GLib.idle_add(self._katilma_reddedildi, hata_mesaji, istemci.son_hata_kodu)
                     return
                 # Katılma başarılı -- artık ilk görevi ZORLA yüklemiyoruz.
                 # Öğretmen bir görev atayana kadar "Öğretmenden soru
@@ -838,6 +1113,9 @@ class PoligonPenceresi(Gtk.Window):
                 # açık görev gelince otomatik yükleyip görev ekranına geçer.
                 GLib.idle_add(self._beklemeye_gec, istemci)
             except BaglantiHatasi:
+                GLib.idle_add(self._katilma_hatasi)
+            except Exception:  # noqa: BLE001 -- ekran "Bağlanıyor…" yazısında kilitli kalmasın
+                traceback.print_exc()
                 GLib.idle_add(self._katilma_hatasi)
 
         threading.Thread(target=arka_planda, daemon=True).start()
@@ -850,22 +1128,22 @@ class PoligonPenceresi(Gtk.Window):
         kutu.set_margin_top(60); kutu.set_margin_start(40); kutu.set_margin_end(40)
 
         kart = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        kart.get_style_context().add_class("kart")
+        tema.sinif(kart, "kart kart-dolgu")
 
         self.bekleme_spinner = Gtk.Spinner()
         self.bekleme_spinner.set_size_request(36, 36)
         kart.pack_start(self.bekleme_spinner, False, False, 6)
 
         self.bekleme_baslik_etiketi = Gtk.Label(xalign=0.5, wrap=True)
-        self.bekleme_baslik_etiketi.get_style_context().add_class("baslik-sabit")
+        self.bekleme_baslik_etiketi.get_style_context().add_class("kart-baslik")
         kart.pack_start(self.bekleme_baslik_etiketi, False, False, 0)
 
         self.bekleme_aciklama_etiketi = Gtk.Label(xalign=0.5, wrap=True)
-        self.bekleme_aciklama_etiketi.get_style_context().add_class("etiket")
+        self.bekleme_aciklama_etiketi.get_style_context().add_class("soluk")
         kart.pack_start(self.bekleme_aciklama_etiketi, False, False, 0)
 
         kutu.pack_start(kart, False, False, 0)
-        self.yigin.add_named(kutu, "bekleme")
+        self._sayfa_ekle(kutu, "bekleme")
 
     def _beklemeye_gec(self, istemci):
         """Katılma başarılı olduktan sonra çağrılır: bekleme ekranını
@@ -880,54 +1158,62 @@ class PoligonPenceresi(Gtk.Window):
 
     def _bekleme_izlemeyi_baslat(self):
         """3 saniyede bir: (1) atılma/oda-kapanma durumunu izler,
-        (2) öğretmen bir görev açtıysa onu (arka planda) yükleyip görev
-        ekranına geçer. gorev_verisi dolunca poll kendiliğinden durur.
-        Not: öğretmen genelde öğrenciler katıldıktan SONRA görev atadığı
-        için ilk kontrolün 3 sn gecikmesi pratikte hissedilmez."""
-        def kontrol_et():
-            if self.istemci is None or self.gorev_verisi is not None:
-                return False
-            if self._bekleme_yukleniyor:
-                return True  # yükleme sürüyor, bekle
-            durum = self.istemci.sinif_baglanti_durumu()
-            if durum == "atildi":
-                self.bekleme_spinner.stop()
-                self._oturumu_sonlandir(m_anahtar="atildin")
-                return False
-            if durum == "oda_kapandi":
-                self.bekleme_spinner.stop()
-                self._oturumu_sonlandir(m_anahtar="oda_kapandi")
-                return False
-            if durum == "belirsiz":
-                return True  # geçici ağ sorunu, sonraki turda tekrar dene
+        (2) öğretmen bir görev açtıysa onu yükleyip görev ekranına geçer.
+        gorev_verisi dolunca poll kendiliğinden durur.
+
+        Ağ çağrıları ve görev yükleme ARKA PLAN iş parçacığında yapılır;
+        sonuç ana iş parçacığında uygulanır. Böylece öğretmen makinesi
+        yavaş ya da geçici olarak ulaşılmazken arayüz donmaz, beklenmeyen
+        bir hata da zamanlayıcıyı durdurmaz (sonraki turda yeniden denenir)."""
+        self._bekleme_no = getattr(self, "_bekleme_no", 0) + 1
+        no = self._bekleme_no
+
+        def arka_plan(istemci):
+            sonuc = {"durum": "belirsiz", "gorev": None}
             try:
-                acik = self.istemci.acik_gorevleri_getir()
+                sonuc["durum"] = istemci.sinif_baglanti_durumu()
+                if sonuc["durum"] == "aktif":
+                    acik = istemci.acik_gorevleri_getir()
+                    if acik:
+                        secilen = acik[0]
+                        # Ogretmenin bu goreve atadigi zorlugu uygula (makine cevabi buna gore uretilir).
+                        istemci.zorluk = istemci.atanan_zorluk(secilen)
+                        istemci.ozel_parametreler = istemci.atanan_parametreler(secilen)
+                        istemci.varyant = istemci.atanan_varyant(secilen)
+                        istemci.gorevi_durdur()          # onceki yarim kalmis deneme servis birakmasin
+                        gorev = istemci.gorevi_yukle(secilen)
+                        istemci.gorevi_baslat(dil=self.dil)
+                        sonuc["gorev"] = gorev
             except BaglantiHatasi:
-                return True
-            if not acik:
-                return True  # hâlâ bekliyoruz
+                pass
+            except Exception:  # noqa: BLE001 -- yukleme basarisiz: sonraki turda yeniden denenir
+                traceback.print_exc()
+            GLib.idle_add(uygula, istemci, sonuc)
 
-            # Görev geldi -- yüklemeyi arka planda yap (yerel servis
-            # başlatmak UI'yi dondurmasın), sonra görev ekranına geç.
-            self._bekleme_yukleniyor = True
-            istemci = self.istemci
-            secilen = acik[0]
-            # Ogretmenin bu goreve atadigi zorlugu uygula (makine cevabi
-            # buna gore uretilir). acik_gorevleri_getir() yeni cagrildi.
-            istemci.zorluk = istemci.atanan_zorluk(secilen)
-            istemci.ozel_parametreler = istemci.atanan_parametreler(secilen)
+        def uygula(istemci, sonuc):
+            self._bekleme_yukleniyor = False
+            if no != self._bekleme_no or self.istemci is not istemci or self.gorev_verisi is not None:
+                return False                             # oturum bu arada degisti
+            try:
+                if sonuc["durum"] == "atildi":
+                    self.bekleme_spinner.stop()
+                    self._oturumu_sonlandir(m_anahtar="atildin")
+                elif sonuc["durum"] == "oda_kapandi":
+                    self.bekleme_spinner.stop()
+                    self._oturumu_sonlandir(m_anahtar="oda_kapandi")
+                elif sonuc["gorev"] is not None:
+                    self._beklemeden_goreve(sonuc["gorev"])
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            return False
 
-            def yukle():
-                try:
-                    gorev = istemci.gorevi_yukle(secilen)
-                    istemci.gorevi_baslat()
-                    GLib.idle_add(self._beklemeden_goreve, gorev)
-                except Exception:
-                    # Yükleme başarısız -- bayrağı bırak, sonraki turda tekrar dene.
-                    self._bekleme_yukleniyor = False
-
-            threading.Thread(target=yukle, daemon=True).start()
-            return True  # gorev_verisi dolunca poll bir sonraki turda durur
+        def kontrol_et():
+            if no != self._bekleme_no or self.istemci is None or self.gorev_verisi is not None:
+                return False
+            if not self._bekleme_yukleniyor:
+                self._bekleme_yukleniyor = True
+                threading.Thread(target=arka_plan, args=(self.istemci,), daemon=True).start()
+            return True
 
         GLib.timeout_add_seconds(3, kontrol_et)
 
@@ -939,23 +1225,24 @@ class PoligonPenceresi(Gtk.Window):
         self.istemci._yuklu_ayar_surumu = self.istemci.ayar_surumu
         self._katildi(self.istemci, gorev)
 
-    def _katilma_reddedildi(self, hata_mesaji: str):
+    def _katilma_reddedildi(self, hata_mesaji: str, kod=None):
         """Sunucu katılmayı reddetti -- yanlış şifre veya isim çakışması --
         YA DA sunucuya hiç ulaşılamadı (bkz. ogrenci_istemci.py::katil()
         içindeki "__BAGLANTI_HATASI__" işaret kodu). İşaret kodu görülürse
         arayüz kendi dilinde gösterir; sunucudan gelen gerçek bir reddetme
         mesajı ise (yanlış şifre vb.) olduğu gibi gösterilir -- o mesaj
         öğretmenin kendi sunucusundan geliyor, ayrı bir konu."""
+        m = METIN[self.dil]
         if hata_mesaji == "__BAGLANTI_HATASI__":
-            hata_mesaji = METIN[self.dil]["hata_baglanti"]
+            hata_mesaji = m["hata_baglanti"]
+        elif kod in KATIL_HATA_ANAHTARI:
+            hata_mesaji = m[KATIL_HATA_ANAHTARI[kod]]     # bilinen ret nedenleri arayuz dilinde
         self.baglanti_durum_etiketi.set_text(hata_mesaji)
         self.katil_dugmesi.set_sensitive(True)
+        return False
 
     def _gorev_yok_hatasi(self):
-        self.baglanti_durum_etiketi.set_text(
-            "Öğretmen henüz bir görev açmadı" if self.dil == "tr"
-            else "The teacher hasn't opened a task yet"
-        )
+        self.baglanti_durum_etiketi.set_text(METIN[self.dil]["hata_gorev_yok"])
         self.katil_dugmesi.set_sensitive(True)
 
     def _katilma_hatasi(self):
@@ -968,7 +1255,7 @@ class PoligonPenceresi(Gtk.Window):
         Hem ilk katılımda (_katildi) hem görev değişince/atlanınca
         (_otomatik_gorev_gecisi, _gorevi_atla) çağrılır."""
         dogrulama_turu = (gorev or {}).get("dogrulama", {}).get("tur", "kullanici_girdisi")
-        if dogrulama_turu in ("ufw_engeli", "fail2ban_durumu"):
+        if dogrulama_turu in ("ufw_engeli", "fail2ban_durumu", "carotpot_kaydi"):
             self.cevap_girisi.hide()
             self.gonder_dugmesi.hide()
             self.kontrol_dugmesi.show()
@@ -980,6 +1267,7 @@ class PoligonPenceresi(Gtk.Window):
 
     def _katildi(self, istemci, gorev):
         self.istemci = istemci
+        istemci.arayuz_dili = self.dil   # gorevi_degistir (yeni gorev) bu dille uretir
         self.gorev_verisi = gorev
         self._ipucu_kullanildi = False  # yeni gorev -> ipucu henuz kullanilmadi
         self._metinleri_uygula()
@@ -1013,7 +1301,7 @@ class PoligonPenceresi(Gtk.Window):
         istemci = PoligonIstemci("", "", "", "bireysel")
         istemci.zorluk = self._secili_zorluk()
         gorev = istemci.gorevi_yukle(secilen)
-        istemci.gorevi_baslat()
+        istemci.gorevi_baslat(dil=self.dil)
         self._son_sonuc = None
         self.cevap_girisi.set_text("")
         self.gonder_dugmesi.set_sensitive(True)
@@ -1030,48 +1318,56 @@ class PoligonPenceresi(Gtk.Window):
         kutu.set_margin_top(20); kutu.set_margin_start(30); kutu.set_margin_end(30)
 
         kart = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        kart.get_style_context().add_class("kart")
+        tema.sinif(kart, "kart kart-dolgu")
 
         # Başlık satırı: solda görev başlığı, sağda Güvenlik Paneli
         # kısayolu (üzerine gelince "Güvenlik Paneline Git" ipucu çıkar).
         baslik_satiri = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.gorev_baslik_etiketi = Gtk.Label(xalign=0)
-        self.gorev_baslik_etiketi.get_style_context().add_class("baslik")
+        self.gorev_baslik_etiketi.get_style_context().add_class("kart-baslik")
         baslik_satiri.pack_start(self.gorev_baslik_etiketi, True, True, 0)
 
         self.guvenlik_paneli_dugmesi = Gtk.Button()
-        self.guvenlik_paneli_dugmesi.get_style_context().add_class("ikincil")
         self.guvenlik_paneli_dugmesi.connect("clicked", self._guvenlik_panelini_ac)
         self._guvenlik_paneli_dugmesini_hazirla()
         baslik_satiri.pack_end(self.guvenlik_paneli_dugmesi, False, False, 0)
 
         kart.pack_start(baslik_satiri, False, False, 0)
 
+        # Gorev bilgi rozetleri: arac / zorluk / puan
+        rozet_satiri = Gtk.Box(spacing=8)
+        self.arac_rozeti = tema.rozet("", "vurgu")
+        self.zorluk_rozeti = tema.rozet("", "gri")
+        self.puan_rozeti = tema.rozet("", "yesil")
+        for r in (self.arac_rozeti, self.zorluk_rozeti, self.puan_rozeti):
+            rozet_satiri.pack_start(r, False, False, 0)
+        kart.pack_start(rozet_satiri, False, False, 0)
+
         self.senaryo_baslik_etiketi = Gtk.Label(xalign=0)
-        self.senaryo_baslik_etiketi.get_style_context().add_class("etiket")
+        self.senaryo_baslik_etiketi.get_style_context().add_class("soluk")
         kart.pack_start(self.senaryo_baslik_etiketi, False, False, 4)
 
         self.senaryo_etiketi = Gtk.Label(xalign=0, wrap=True)
         kart.pack_start(self.senaryo_etiketi, False, False, 0)
 
         self.ipucu_dugmesi = Gtk.Button()
-        self.ipucu_dugmesi.get_style_context().add_class("ikincil")
         self.ipucu_dugmesi.connect("clicked", self._ipucunu_goster)
         kart.pack_start(self.ipucu_dugmesi, False, False, 4)
 
         self.ipucu_not_etiketi = Gtk.Label(xalign=0, wrap=True)
-        self.ipucu_not_etiketi.get_style_context().add_class("etiket")
+        self.ipucu_not_etiketi.get_style_context().add_class("soluk")
         kart.pack_start(self.ipucu_not_etiketi, False, False, 0)
 
         self.ipucu_etiketi = Gtk.Label(xalign=0, wrap=True)
-        self.ipucu_etiketi.get_style_context().add_class("etiket")
+        self.ipucu_etiketi.set_selectable(True)
+        tema.sinif(self.ipucu_etiketi, "mono-yazi")
         kart.pack_start(self.ipucu_etiketi, False, False, 0)
 
         self.cevap_girisi = Gtk.Entry()
         kart.pack_start(self.cevap_girisi, False, False, 8)
 
         self.gonder_dugmesi = Gtk.Button()
-        self.gonder_dugmesi.get_style_context().add_class("vurgu")
+        self.gonder_dugmesi.get_style_context().add_class("ana")
         self.gonder_dugmesi.connect("clicked", self._cevabi_gonder)
         kart.pack_start(self.gonder_dugmesi, False, False, 0)
 
@@ -1079,7 +1375,7 @@ class PoligonPenceresi(Gtk.Window):
         # görünür: metin girişi yerine tek düğmeyle root-gerekli kontrol.
         # cevap_girisi + gonder_dugmesi bu görev türünde gizlenir.
         self.kontrol_dugmesi = Gtk.Button()
-        self.kontrol_dugmesi.get_style_context().add_class("vurgu")
+        self.kontrol_dugmesi.get_style_context().add_class("ana")
         self.kontrol_dugmesi.connect("clicked", self._kontrol_et_tiklandi)
         self.kontrol_dugmesi.set_no_show_all(True)
         kart.pack_start(self.kontrol_dugmesi, False, False, 0)
@@ -1099,10 +1395,10 @@ class PoligonPenceresi(Gtk.Window):
         # --- Öğretmenden gelen notlar: TEK YÖNLÜ günlük (öğrenci yazamaz) ---
         # Bireysel modda hiç öğretmen olmadığı için bu panel gizlenir.
         self.sohbet_kart = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.sohbet_kart.get_style_context().add_class("kart")
+        tema.sinif(self.sohbet_kart, "kart kart-dolgu")
 
         self.sohbet_baslik_etiketi = Gtk.Label(xalign=0)
-        self.sohbet_baslik_etiketi.get_style_context().add_class("baslik")
+        self.sohbet_baslik_etiketi.get_style_context().add_class("kart-baslik")
         self.sohbet_kart.pack_start(self.sohbet_baslik_etiketi, False, False, 0)
 
         self.sohbet_gecmis_kutusu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -1115,7 +1411,7 @@ class PoligonPenceresi(Gtk.Window):
         kutu.pack_start(self.sohbet_kart, True, True, 8)
 
         self._sohbet_mesajlari = []  # öğretmenden gelen tüm notlar, birikir
-        self.yigin.add_named(kutu, "gorev")
+        self._sayfa_ekle(kutu, "gorev", 720)
 
     def _guvenlik_paneli_dugmesini_hazirla(self):
         """Butona güvenlik panelinin kendi logosunu koyar. Simge
@@ -1217,17 +1513,18 @@ class PoligonPenceresi(Gtk.Window):
             self.sohbet_gecmis_kutusu.remove(cocuk)
         if not self._sohbet_mesajlari:
             bos = Gtk.Label(label=m["sohbet_bos"], xalign=0, wrap=True)
-            bos.get_style_context().add_class("etiket")
+            bos.get_style_context().add_class("soluk")
             self.sohbet_gecmis_kutusu.pack_start(bos, False, False, 0)
         else:
             for msj in self._sohbet_mesajlari:
                 satir = Gtk.Label(xalign=0, wrap=True)
                 zaman = msj.get("saat", "")
                 satir.set_markup(
-                    f"<span size='small' color='#7fa8cc'>{zaman}</span>  "
+                    f"<span size='small' color='{tema.AKTIF['silik']}'>{zaman}</span>  "
                     f"{GLib.markup_escape_text(msj['metin'])}"
                 )
                 satir.get_style_context().add_class("sohbet-ogretmen")
+                satir.set_halign(Gtk.Align.START)
                 self.sohbet_gecmis_kutusu.pack_start(satir, False, False, 0)
         self.sohbet_gecmis_kutusu.show_all()
 
@@ -1239,6 +1536,17 @@ class PoligonPenceresi(Gtk.Window):
         teknik ogretmen_uygulama.py::OgretmenGirisPenceresi'nde de
         kullanılıyor."""
         m = METIN[self.dil]
+        if self.gorev_verisi["dogrulama"]["tur"] == "carotpot_kaydi":
+            # CarotPot laboratuvarı: sudo gerekmez, kayıtlar yerel okunur.
+            self.kontrol_dugmesi.set_sensitive(False)
+            self.sonuc_etiketi.set_text(m["kontrol_ediliyor"])
+
+            def lab_kontrolu():
+                basarili, mesaj = self.istemci.tuzak_kaydini_dogrula(self.dil)
+                GLib.idle_add(self._kontrol_sonucu, basarili, mesaj)
+
+            threading.Thread(target=lab_kontrolu, daemon=True).start()
+            return
         kutu = Gtk.Dialog(title=m["sudo_parola_basligi"], transient_for=self, modal=True)
         kutu.add_buttons(
             m["iptal"], Gtk.ResponseType.CANCEL,
@@ -1288,7 +1596,7 @@ class PoligonPenceresi(Gtk.Window):
         baglam.remove_class("durum-dogru")
         baglam.remove_class("durum-yanlis")
         if basarili:
-            puan = (self.gorev_verisi or {}).get("puan", 0)
+            puan = self.istemci.aktif_puan() if self.istemci else 0
             self.sonuc_etiketi.set_text(f"{m['dogru']} (+{puan} {m['puan']})")
             baglam.add_class("durum-dogru")
             self.kontrol_dugmesi.set_sensitive(False)
@@ -1315,7 +1623,7 @@ class PoligonPenceresi(Gtk.Window):
         baglam.remove_class("durum-dogru")
         baglam.remove_class("durum-yanlis")
         if self._son_sonuc:
-            self.sonuc_etiketi.set_text(f"{m['dogru']} (+{self.gorev_verisi['puan']} {m['puan']})")
+            self.sonuc_etiketi.set_text(f"{m['dogru']} (+{self.istemci.aktif_puan()} {m['puan']})")
             baglam.add_class("durum-dogru")
         else:
             self.sonuc_etiketi.set_text(m["yanlis"])
@@ -1323,41 +1631,81 @@ class PoligonPenceresi(Gtk.Window):
 
     # ------------------------------------------------------------------
     def _ipucu_izlemeyi_baslat(self):
+        """Görev ekranındayken 3 saniyede bir öğretmenle eşitlenir: atılma /
+        oda kapanması, yeni soru ya da ayar, öğretmen notları.
+
+        Ağ çağrıları ARKA PLAN iş parçacığında yapılır, sonuç ana iş
+        parçacığında uygulanır: öğretmen makinesi yavaşken arayüz donmaz.
+        Hiçbir hata zamanlayıcıyı durduramaz; GLib istisna fırlatan geri
+        çağrıyı kaldırdığı için eskiden tek bir ağ aksaması öğrencinin bir
+        daha yeni soru ve mesaj almamasına yol açıyordu."""
+        self._izleme_no = getattr(self, "_izleme_no", 0) + 1
+        no = self._izleme_no
+        self._izleme_suruyor = False
+
+        def arka_plan(istemci):
+            sonuc = {"durum": "belirsiz", "yeni_gorev": None, "mesajlar": []}
+            try:
+                # 1) Öğretmenle bağlantının durumu: atılmış ya da odası kapanmış
+                #    öğrenci için görev eşitlemesiyle uğraşmanın anlamı yok.
+                sonuc["durum"] = istemci.sinif_baglanti_durumu()
+                if sonuc["durum"] == "aktif":
+                    # 2) Öğretmen sınıfı başka bir soruya geçirdi mi?
+                    sonuc["yeni_gorev"] = istemci.gorev_degisti_mi()
+                    if not sonuc["yeni_gorev"]:
+                        # 3) Öğretmenden gelen yeni notlar
+                        sonuc["mesajlar"] = istemci.yeni_mesajlari_getir()
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            GLib.idle_add(uygula, istemci, sonuc)
+
+        def uygula(istemci, sonuc):
+            self._izleme_suruyor = False
+            if no != self._izleme_no or self.istemci is not istemci:
+                return False                             # oturum bu arada bitti ya da yenilendi
+            try:
+                if sonuc["durum"] == "atildi":
+                    self._oturumu_sonlandir(m_anahtar="atildin")
+                elif sonuc["durum"] == "oda_kapandi":
+                    self._oturumu_sonlandir(m_anahtar="oda_kapandi")
+                elif sonuc["yeni_gorev"]:
+                    self._otomatik_gorev_gecisi(sonuc["yeni_gorev"])
+                elif sonuc["mesajlar"]:
+                    self._mesajlari_ekle(sonuc["mesajlar"])
+            except Exception:  # noqa: BLE001
+                traceback.print_exc()
+            return False
+
         def kontrol_et():
-            if self.istemci is None:
-                return False
-
-            # 1) Öğretmenle bağlantının durumu ne? Bu, görev
-            # değişikliği kontrolünden ÖNCE gelmeli -- atılmış ya da
-            # odası kapanmış bir öğrenci için görev senkronizasyonuyla
-            # uğraşmanın anlamı yok.
-            durum = self.istemci.sinif_baglanti_durumu()
-            if durum == "atildi":
-                self._oturumu_sonlandir(m_anahtar="atildin")
-                return False  # döngüyü durdur, artık bu istemci geçersiz
-            if durum == "oda_kapandi":
-                self._oturumu_sonlandir(m_anahtar="oda_kapandi")
-                return False
-            if durum == "belirsiz":
-                return True  # geçici ağ sorunu, bir sonraki turda tekrar dene
-
-            # 2) Öğretmen sınıfı başka bir göreve geçirdi mi?
-            yeni_gorev_id = self.istemci.gorev_degisti_mi()
-            if yeni_gorev_id:
-                self._otomatik_gorev_gecisi(yeni_gorev_id)
-                return True  # görev değiştiyse mesaj kontrolünü bu turda atla
-
-            # 3) Öğretmenden (veya tüm sınıfa) gelen YENİ notları çek.
-            yeni = self.istemci.yeni_mesajlari_getir()
-            if yeni:
-                import time as _time
-                for msj in yeni:
-                    saat = _time.strftime("%H:%M", _time.localtime(msj.get("zaman", _time.time())))
-                    self._sohbet_mesajlari.append({"metin": msj["metin"], "saat": saat})
-                self._sohbeti_ciz()
-            return True  # tekrarlamaya devam et
+            if no != self._izleme_no or self.istemci is None:
+                return False                             # bu oturum bitti: zamanlayici durur
+            if not self._izleme_suruyor and not getattr(self, "_gecis_suruyor", False):
+                self._izleme_suruyor = True
+                threading.Thread(target=arka_plan, args=(self.istemci,), daemon=True).start()
+            return True                                  # tekrarlamaya devam et
 
         GLib.timeout_add_seconds(3, kontrol_et)
+
+    def _mesajlari_ekle(self, yeni):
+        """Sunucudan gelen yeni mesajlari not gunlugune ekler."""
+        import time as _time
+        eklendi = False
+        for msj in yeni:
+            # Yalnizca ogretmenin yazdiklari "ogretmen notu" olarak gosterilir. Sunucu baska bir
+            # gonderenle (ya da bozuk bicimde) mesaj dondururse yok sayilir.
+            if not isinstance(msj, dict) or msj.get("kimden") != "ogretmen":
+                continue
+            metin = msj.get("metin")
+            if not isinstance(metin, str):
+                continue
+            try:
+                saat = _time.strftime("%H:%M", _time.localtime(float(msj.get("zaman"))))
+            except (TypeError, ValueError, OverflowError, OSError):
+                saat = _time.strftime("%H:%M")
+            self._sohbet_mesajlari.append({"metin": metin[:2000], "saat": saat})
+            eklendi = True
+        if eklendi:
+            self._sohbeti_ciz()
 
     def _oturumu_sonlandir(self, m_anahtar: str):
         """Öğrenciyi sınıf oturumundan çıkarıp bağlantı ekranına
@@ -1370,6 +1718,7 @@ class PoligonPenceresi(Gtk.Window):
         m_anahtar, METIN sözlüğündeki '{m_anahtar}_basligi' ve
         '{m_anahtar}_mesaji' anahtarlarının ön eki olarak kullanılır."""
         m = METIN[self.dil]
+        self._ctf_penceresini_kapat()
         if self.istemci is not None:
             self.istemci.gorevi_durdur()
         self.istemci = None
@@ -1401,19 +1750,52 @@ class PoligonPenceresi(Gtk.Window):
     def _otomatik_gorev_gecisi(self, yeni_gorev_id: str):
         """Öğretmen sınıfı başka bir göreve geçirdiğinde çağrılır --
         eski yerel servisi durdurur, yeni görevi yükleyip başlatır,
-        ekranı günceller."""
-        m = METIN[self.dil]
+        ekranı günceller. Servis durdurma/başlatma ve 'başladı' bildirimi
+        saniyeler sürebildiği için ARKA PLANDA yapılır; ekran güncellemesi
+        _gorev_gecisi_bitti içinde ana iş parçacığındadır."""
+        if getattr(self, "_gecis_suruyor", False) or self.istemci is None:
+            return
+        istemci = self.istemci
         # Sadece zorluk mu degisti, yoksa bambaska bir goreve mi gecildi?
         onceki_id = self.gorev_verisi["id"] if self.gorev_verisi else None
         sadece_zorluk = (onceki_id == yeni_gorev_id)
         # Soru numarasi degismediyse bu bir AYAR degisikligidir (ör. hedef
         # adres), yeni ya da zorlugu degismis bir soru degil.
-        sadece_ayar = (self.istemci.aktif_soru_no == self.istemci._yuklu_soru_no)
+        sadece_ayar = (istemci.aktif_soru_no == istemci._yuklu_soru_no)
         # Yeni gorevin ogretmence atanan zorlugunu uygula. gorev_degisti_mi()
         # bunu tetiklerken acik_gorevleri_getir()'i cagirdigindan onbellek taze.
-        self.istemci.zorluk = self.istemci.atanan_zorluk(yeni_gorev_id)
-        self.istemci.ozel_parametreler = self.istemci.atanan_parametreler(yeni_gorev_id)
-        yeni_gorev = self.istemci.gorevi_degistir(yeni_gorev_id)
+        istemci.zorluk = istemci.atanan_zorluk(yeni_gorev_id)
+        istemci.ozel_parametreler = istemci.atanan_parametreler(yeni_gorev_id)
+        istemci.varyant = istemci.atanan_varyant(yeni_gorev_id)
+        self._gecis_suruyor = True
+        self.gonder_dugmesi.set_sensitive(False)         # gecis surerken eski soruya cevap gonderilmesin
+
+        def arka_plan():
+            yeni_gorev = None
+            try:
+                yeni_gorev = istemci.gorevi_degistir(yeni_gorev_id)
+            except Exception:  # noqa: BLE001 -- yuklenemedi: sonraki turda yeniden denenir
+                traceback.print_exc()
+            GLib.idle_add(self._gorev_gecisi_bitti, istemci, yeni_gorev, sadece_zorluk, sadece_ayar)
+
+        threading.Thread(target=arka_plan, daemon=True).start()
+
+    def _gorev_gecisi_bitti(self, istemci, yeni_gorev, sadece_zorluk, sadece_ayar):
+        self._gecis_suruyor = False
+        if self.istemci is not istemci:
+            return False                                 # oturum bu arada bitti
+        m = METIN[self.dil]
+        import time as _time
+        saat = _time.strftime("%H:%M")
+        if yeni_gorev is None:
+            # Yeni soru baslatilamadi. Yuklu soru numarasi degismedigi icin izleme dongusu 3 sn sonra
+            # yeniden dener; ogrenciye bir kez bilgi verilir, cevap dugmesi kapali kalir.
+            if not getattr(self, "_gecis_hatasi_gosterildi", False):
+                self._gecis_hatasi_gosterildi = True
+                self._sohbet_mesajlari.append({"metin": m["gorev_yuklenemedi"], "saat": saat})
+                self._sohbeti_ciz()
+            return False
+        self._gecis_hatasi_gosterildi = False
         self.gorev_verisi = yeni_gorev
         self._son_sonuc = None
         self._ipucu_kullanildi = False
@@ -1424,17 +1806,16 @@ class PoligonPenceresi(Gtk.Window):
         self._metinleri_uygula()
         # Sohbet günlüğüne sistem notu düş, öğrenci neden ekranın
         # değiştiğini anlasın
-        import time as _time
-        saat = _time.strftime("%H:%M")
         if sadece_ayar:
             bildirim = m["ayar_degisti_bildirimi"]
         elif sadece_zorluk:
-            zorluk_etiketi = m.get(f"zorluk_{self.istemci.zorluk}", self.istemci.zorluk)
+            zorluk_etiketi = m.get(f"zorluk_{istemci.zorluk}", istemci.zorluk)
             bildirim = f"{m['zorluk_degisti_bildirimi']} {zorluk_etiketi}"
         else:
             bildirim = f"{m['yeni_gorev_bildirimi']} {yeni_gorev['baslik'][self.dil]}"
         self._sohbet_mesajlari.append({"metin": bildirim, "saat": saat})
         self._sohbeti_ciz()
+        return False
 
 
 def main():

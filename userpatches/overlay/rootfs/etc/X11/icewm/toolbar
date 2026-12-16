@@ -1,7 +1,9 @@
-# CarotOS-AUL IceWM araç çubuğu (/etc/X11/icewm/toolbar)
-# Biçim: prog "Ad" simge komut   ("!" = simge yok)
-# CarotOS uygulamaları eklendikçe buraya satır eklenecek.
-prog "Terminal" ! /usr/bin/lxterminal
-prog "Security Panel" /usr/share/icons/hicolor/48x48/apps/carotos-security-panel.png python3 /opt/carotos/security-panel/carotos-security-panel.py
-prog "System Health" /usr/share/icons/hicolor/48x48/apps/carotos-health.png /opt/carotos/health/carotos-health.py
-prog "Store" /usr/share/icons/hicolor/48x48/apps/carotos-magaza.png /opt/carotos/magaza/carotos-magaza.py
+# CarotOS-AUL IceWM hizli baslatma cubugu (/etc/X11/icewm/toolbar)
+# Bicim: prog "Ad" simge komut   (ad = fare ustunde ipucu)
+# Simgeler Papirus-Dark / hicolor temasindan (preferences: IconThemes), CarotOS simgesi mutlak yol.
+# Not: IceWM araç cubugu yalnizca "prog" satirlarini destekler (menu/ayirac yok);
+# guc islemleri bu yuzden baslat menusundeki "Guc" blogundadir.
+prog "Carot Merkezi" carotos-merkez /opt/carotos/merkez/carotos-merkez.py
+prog "Terminal" utilities-terminal x-terminal-emulator
+prog "Dosyalar" system-file-manager pcmanfm
+prog "Firefox" firefox-esr firefox-esr

@@ -16,11 +16,18 @@ Mimari:
 
 from __future__ import annotations
 
+import http.client
+import ipaddress
 import json
+import queue
+import re
+import secrets
 import sys
 import subprocess
+import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -37,6 +44,9 @@ from servisler.sahte_web import SahteWebServisi
 from servisler.sahte_trafik import SahteTrafik  # noqa: E402
 from servisler.sahte_savunma_hedefi import BasitDinleyici  # noqa: E402
 import gecmis_defteri  # noqa: E402
+import dil_koprusu as _dk  # noqa: E402
+from tuzak_laboratuvari import TuzakLab  # noqa: E402
+import uretilen_gorevler  # noqa: E402
 
 GOREVLER_DIZINI = Path(__file__).resolve().parent / "gorevler"
 
@@ -62,6 +72,126 @@ def _bos_port_bul(tercih_edilen: int, deneme: int = 50) -> int:
 
 class BaglantiHatasi(Exception):
     pass
+
+
+OGRETMEN_PORTU = 8642
+ISTEK_ZAMAN_ASIMI = 5.0         # sn
+MAKS_YANIT = 1024 * 1024        # bayt: sunucu yaniti bundan buyukse okunmaz (bellek siniri)
+_ALAN_ADI = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\Z")
+
+
+class _YonlendirmeYok(urllib.request.HTTPRedirectHandler):
+    """Ogretmen sunucusu hicbir zaman yonlendirme yapmaz; 3xx yanitlari izlenmez (oda sifresi ve
+    anahtar baska bir adrese tasinmasin)."""
+
+    def redirect_request(self, *_a, **_k):
+        return None
+
+
+# Vekil sunucu KULLANILMAZ: ogretmen ayni yerel agdadir. Ortamda http_proxy tanimliysa (okul aglari)
+# urllib yerel adresi vekile gonderir ve baglanti kurulamazdi.
+_ACICI = urllib.request.build_opener(urllib.request.ProxyHandler({}), _YonlendirmeYok())
+
+
+def ogretmen_adresi(metin, port: int = OGRETMEN_PORTU):
+    """Ogrencinin yazdigi adresi 'http://ADRES:PORT' bicimine cevirir; gecersizse None.
+
+    Kabul edilen: IPv4 adresi ya da makine adi; basinda http:// / https://, sonunda '/' ya da
+    ':8642' olabilir. Baska port, yol, kullanici bilgisi, bosluk iceren metin reddedilir (aksi halde
+    'ip:port:8642' gibi bir adres istisnaya, 'site/yol?' gibi bir adres sifrenin baska yere
+    gonderilmesine yol acardi)."""
+    if not isinstance(metin, str):
+        return None
+    m = metin.strip()
+    for on_ek in ("http://", "https://"):
+        if m.lower().startswith(on_ek):
+            m = m[len(on_ek):]
+            break
+    m = m.rstrip("/")
+    son_ek = ":%d" % port
+    if m.endswith(son_ek):
+        m = m[:-len(son_ek)]
+    if not m or len(m) > 253 or not _ALAN_ADI.match(m):
+        return None
+    if re.fullmatch(r"[0-9.]+", m):
+        try:
+            ipaddress.IPv4Address(m)
+        except ValueError:
+            return None
+    return "http://%s:%d" % (m, port)
+
+
+# Gorev kimligi yalnizca bu bicimde olabilir: sunucudan gelen kimlik dosya yoluna eklendigi icin
+# '../' ya da mutlak yol, gorev dizini disindaki bir dosyanin gorev tanimi olarak yuklenmesine yol acardi.
+GOREV_KIMLIGI = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\Z")
+# fail2ban jail adi: 'sudo fail2ban-client status <jail>' komutuna arguman olur ('-' ile baslayamaz)
+JAIL_ADI = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
+MAKS_PARAMETRE = 32             # bir sorudaki ozel parametre sayisi
+
+
+def gorev_kimligi_gecerli_mi(gorev_id) -> bool:
+    return isinstance(gorev_id, str) and bool(GOREV_KIMLIGI.match(gorev_id))
+
+
+def port_araligi(deger):
+    """[alt, ust] bicimindeki port araligini (alt, ust) olarak doner; gecersizse None.
+    Kural ogretmen tarafindakiyle aynidir (soru_sablonlari._aralik_ayristir): 1024 <= alt < ust <= 65535."""
+    if not isinstance(deger, (list, tuple)) or len(deger) != 2:
+        return None
+    alt, ust = deger
+    if any(isinstance(d, bool) or not isinstance(d, int) for d in (alt, ust)):
+        return None
+    if not (1024 <= alt < ust <= 65535):
+        return None
+    return alt, ust
+
+
+def _basit_deger(v) -> bool:
+    if isinstance(v, bool) or v is None:
+        return True
+    if isinstance(v, int):
+        return -10 ** 9 <= v <= 10 ** 9
+    if isinstance(v, float):
+        return v == v and abs(v) <= 10 ** 9
+    return isinstance(v, str) and len(v) <= 500
+
+
+def parametreleri_temizle(p):
+    """Sunucudan gelen 'Soru Olustur' parametrelerini BICIM olarak sinirlar; uygun olmayanlari atar.
+
+    Kalanlar: kisa metin anahtarli; degeri sayi/kisa metin/mantiksal, bunlarin kisa listesi ya da tek
+    duzeyli sozlugu (orn. ipucu: {tr, en}). Deger ARALIKLARI burada degil, kullanildigi yerde
+    (gorevi_baslat, servisler, uretecler) sinirlanir. Hicbir girdide istisna firlatmaz."""
+    if not isinstance(p, dict):
+        return {}
+    temiz = {}
+    for k, v in p.items():
+        if len(temiz) >= MAKS_PARAMETRE:
+            break
+        if not isinstance(k, str) or not (1 <= len(k) <= 40):
+            continue
+        if _basit_deger(v):
+            temiz[k] = v
+        elif isinstance(v, (list, tuple)) and len(v) <= 16 and all(_basit_deger(x) for x in v):
+            temiz[k] = list(v)
+        elif (isinstance(v, dict) and len(v) <= 16
+              and all(isinstance(a, str) and len(a) <= 40 and _basit_deger(b) for a, b in v.items())):
+            temiz[k] = dict(v)
+    return temiz
+
+
+def _sinirli_int(deger, varsayilan: int, alt: int, ust: int) -> int:
+    """Sunucudan gelen bir sayiyi guvenle tam sayiya cevirir: int (ya da tam degerli float) degilse
+    varsayilan; sonuc alt..ust araligina kirpilir. Hicbir girdide istisna firlatmaz."""
+    if isinstance(deger, bool):
+        return varsayilan
+    if isinstance(deger, float):
+        if deger != deger or deger in (float("inf"), float("-inf")) or not deger.is_integer():
+            return varsayilan
+        deger = int(deger)
+    if not isinstance(deger, int):
+        return varsayilan
+    return max(alt, min(ust, deger))
 
 
 class OdaKapaliHatasi(BaglantiHatasi):
@@ -91,7 +221,7 @@ def sudo_ile_calistir(komut: list[str], parola: str, zaman_asimi: float = 10) ->
     basarili=False, stderr sudo'nun kendi hata mesajını taşır."""
     try:
         sonuc = subprocess.run(
-            ["sudo", "-S", "-k", *komut],
+            ["sudo", "-S", "-k", "--", *komut],
             input=parola + "\n",
             capture_output=True,
             text=True,
@@ -104,12 +234,32 @@ def sudo_ile_calistir(komut: list[str], parola: str, zaman_asimi: float = 10) ->
         return False, "", "komut zaman aşımına uğradı"
 
 
+_TUZAK_MESAJ = {
+    "calismiyor": {"tr": "Laboratuvar çalışmıyor.", "en": "The lab is not running."},
+    "durmus": {"tr": "Laboratuvar durmuş; görevi yeniden başlat.",
+               "en": "The lab has stopped; restart the task."},
+    "bulundu": {"tr": "CarotPot kayıtlarında bulundu: {ozet}",
+                "en": "Found in the CarotPot records: {ozet}"},
+    "yetersiz": {"tr": ("Henüz yeterli kayıt yok ({ozet}). Tuzaklara "
+                        "'{kullanici}' kullanıcı adıyla giriş dene."),
+                 "en": ("Not enough records yet ({ozet}). Try logging in to the "
+                        "traps as '{kullanici}'.")},
+}
+
+
 class PoligonIstemci:
     def __init__(self, ogretmen_adres: str, oda_kodu: str, oda_sifre: str, ogrenci_adi: str):
         self.ogretmen_adres = ogretmen_adres.rstrip("/")
         self.oda_kodu = oda_kodu
         self.oda_sifre = oda_sifre
         self.ogrenci_adi = ogrenci_adi
+        self.anahtar = ""          # /katil yanitinda gelir; CTF isteklerinde gonderilir
+        self.son_hata_kodu = None  # son basarisiz /katil yanitindaki 'hata' kodu (arayuz kendi dilinde gosterir)
+        # True ise ilerleme bildirimleri sirayla ARKA PLANDA gonderilir (arayuz donmasin diye arayuz acar).
+        # Varsayilan False: cagri donmeden bildirim gitmis olur (testler ve betikler icin).
+        self.eszamansiz_bildirim = False
+        self._bildirim_kuyrugu = None
+        self._bildirim_kilidi = threading.Lock()
         self.gorev: dict | None = None
         self.hedef_parola: str | None = None  # sadece 'parola_uret' yönteminde dolar (geriye uyumluluk)
         self._dogru_cevap: str | None = None   # HER görev türünde dolar, doğrulama bunu kullanır
@@ -117,6 +267,12 @@ class PoligonIstemci:
         self._baslangic_zamani: float | None = None
         self.dosya_yolu: str | None = None  # 'statik_dosya' görevlerinde dolar (örn. john)
         self.gercek_port: int | None = None  # port çakışması olursa değişebilir, arayüz bunu gösterir
+        # 'tuzak_kaydi' görevleri (CarotPot laboratuvarı): öğrenciye özgü kullanıcı
+        # adı ve tuzak başına gereken giriş denemesi sayısı.
+        self.tuzak_kullanici: str | None = None
+        self.tuzak_gerekli = 1
+        # 'uretec' görevleri: senaryo/ipucu yer tutucuları ({dosya}, {port}...)
+        self.uretim_degiskenleri: dict[str, str] = {}
         self._son_mesaj_no = 0  # sohbette en son görülen mesaj numarası
         # Bireysel mod: öğretmen adresi boşsa hiçbir ağ isteği YAPILMAZ.
         # Bireysel pratik hiçbir zaman öğretmen sunucusuna bağımlı olmamalı.
@@ -129,6 +285,11 @@ class PoligonIstemci:
         self._acik_zorluklar: dict[str, str] = {}
         # "Soru Olustur" ozel parametreleri: gorev_id -> param sozlugu (onbellek).
         self._acik_ozel: dict[str, dict] = {}
+        # Ogretmenin her goreve atadigi SORU VARYANTI (gorev_id -> numara); sinifta
+        # herkes ayni varyanti cozer. Aktif gorevin varyanti: bos/None ise
+        # (bireysel calisma) uretec zorluga uygun rastgele bir varyant secer.
+        self._acik_varyantlar: dict[str, int] = {}
+        self.varyant: int | None = None
         # Aktif gorevin ozel parametreleri (None ise isimli zorluk kullanilir).
         self.ozel_parametreler = None
         # "IP ve Adres": ogretmenin sinifa uyguladigi hedef loopback adresi
@@ -177,10 +338,42 @@ class PoligonIstemci:
         """Senaryo/ipucu metnindeki {aralik} yer tutucusu icin secili
         zorlugun port araligini 'lo-hi' olarak doner (nmap gibi gorevler).
         Uygun degilse bos string."""
-        ar = self._zorluk_parametreleri().get("gizli_port_araligi")
-        if ar and len(ar) == 2:
-            return f"{ar[0]}-{ar[1]}"
-        return ""
+        p = self._zorluk_parametreleri()
+        ar = port_araligi(p.get("gizli_port_araligi") or p.get("tuzak_port_araligi")
+                          or p.get("port_araligi"))
+        return f"{ar[0]}-{ar[1]}" if ar else ""
+
+    def metin_degiskenleri(self) -> dict[str, str]:
+        """Senaryo/ipucu metinlerindeki ek yer tutucular. Şu an yalnızca
+        CarotPot laboratuvarı görevleri doldurur ({kullanici}, {tuzaklar},
+        {sayi}); diğer görevlerde boş sözlük döner."""
+        d: dict[str, str] = {}
+        if self.tuzak_kullanici:
+            hizmetler = self._zorluk_parametreleri().get("hizmetler")
+            if not isinstance(hizmetler, (list, tuple)):
+                hizmetler = []
+            d.update({
+                "{kullanici}": self.tuzak_kullanici,
+                "{tuzaklar}": ", ".join(str(h).upper() for h in hizmetler),
+                "{sayi}": str(self.tuzak_gerekli),
+            })
+        if self.dosya_yolu:
+            # john-01 ipucundaki <dosya_yolu> ve üreteç görevlerinin {dosya}'sı
+            d["<dosya_yolu>"] = self.dosya_yolu
+            d["<file_path>"] = self.dosya_yolu
+        d.update(self.uretim_degiskenleri)
+        return d
+
+    def metni_doldur(self, metin: str) -> str:
+        """Senaryo/ipucu metnindeki tüm yer tutucuları ({aralik}, {dosya},
+        {port}...) doldurur. Arayüz aynı adımları kendi içinde uygular; bu
+        yöntem GTK'siz testler ve ileride tek kaynağa geçiş içindir."""
+        aralik = self.aralik_metni()
+        if aralik:
+            metin = metin.replace("{aralik}", aralik)
+        for anahtar, deger in self.metin_degiskenleri().items():
+            metin = metin.replace(anahtar, deger)
+        return metin
 
     def aktif_ipucu(self, dil: str) -> str | None:
         """Zorluğa özgü ipucu metni (varsa). sqlmap gibi görevlerde zorluk
@@ -188,18 +381,22 @@ class PoligonIstemci:
         değilse None döner -> arayüz görevin temel ipucunu kullanır."""
         ip = self._zorluk_parametreleri().get("ipucu")
         if isinstance(ip, dict):
-            return ip.get(dil) or ip.get("tr")
+            return _dk.sec(ip, dil)
         return None
 
     def gorevi_yukle(self, gorev_id: str) -> dict:
+        """Gorev tanimini YEREL gorev dizininden yukler. gorev_id sinif modunda sunucudan gelir;
+        yalnizca GOREV_KIMLIGI bicimi kabul edilir (yol ayirici, '..', mutlak yol iceremez)."""
+        if not gorev_kimligi_gecerli_mi(gorev_id):
+            raise ValueError(f"geçersiz görev kimliği: {gorev_id!r}")
         yol = GOREVLER_DIZINI / f"{gorev_id}.json"
-        if not yol.exists():
+        if not yol.is_file():
             # test/demo amaçlı: şablon dosyayı da kabul et
             yol = GOREVLER_DIZINI / "sablon-ve-ornek.json"
-        self.gorev = json.loads(yol.read_text(encoding="utf-8"))
+        self.gorev = _dk.zengin(json.loads(yol.read_text(encoding="utf-8")))
         return self.gorev
 
-    def gorevi_baslat(self) -> None:
+    def gorevi_baslat(self, dil: str | None = None) -> None:
         """Görev türüne göre yerel hedefi üretir ve başlatır.
 
         flag_uretimi.yontem alanı hangi görev kalıbının kullanılacağını
@@ -210,6 +407,17 @@ class PoligonIstemci:
         """
         if self.gorev is None:
             raise RuntimeError("önce gorevi_yukle() çağrılmalı")
+        # Üretilen dosyaların alan adları GÖREV BAŞLARKEN sabitlenir: sürerken arayüz dili değişirse
+        # açık görev bozulmaz, sonraki görev yeni dille üretilir (bkz. terim_sozlugu.py).
+        dil = dil or getattr(self, "arayuz_dili", "tr")
+        self.gorev_dili = dil
+        # önceki görevden kalan metin değişkenlerini VE doğru cevabı temizle: cevap kutusu olmayan
+        # görevlerde (ufw, fail2ban, tuzak) önceki görevin cevabı "doğru" sayılmasın
+        self._dogru_cevap = None
+        self.hedef_parola = None
+        self.tuzak_kullanici = None
+        self.uretim_degiskenleri = {}
+        self.dosya_yolu = None
 
         hedef = dict(self.gorev["hedef"])  # kopya -- orijinal gorev bozulmasin
         yontem = self.gorev["flag_uretimi"]["yontem"]
@@ -238,10 +446,11 @@ class PoligonIstemci:
         elif yontem == "gizli_port":
             p = self._zorluk_parametreleri()
             kw = {}
-            if p.get("gizli_port_araligi"):
-                kw["gizli_port_araligi"] = tuple(p["gizli_port_araligi"])
+            ar = port_araligi(p.get("gizli_port_araligi"))
+            if ar:
+                kw["gizli_port_araligi"] = ar
             if p.get("gurultu_sayisi") is not None:
-                kw["gurultu_sayisi"] = p["gurultu_sayisi"]
+                kw["gurultu_sayisi"] = _sinirli_int(p["gurultu_sayisi"], 5, 1, 12)
             self._servis = SahteAgOrtami(bind_adres=hedef["bind_adres"], **kw)
             self._servis.baslat()
             self._servis.bekle_hazir()  # tüm portlar bağlanana kadar bekle
@@ -249,7 +458,7 @@ class PoligonIstemci:
 
         elif yontem == "hash_uret":
             p = self._zorluk_parametreleri()
-            basamak = p.get("basamak", 4)  # zorluk tanimli degilse eski davranis
+            basamak = _sinirli_int(p.get("basamak", 4), 4, 1, 8)  # zorluk tanimli degilse 4 (eski davranis)
             self.hedef_parola = parola_uret(basamak=basamak)
             self._servis = SahteHashDosyasi(
                 kullanici=hedef.get("sabit_kullanici", "ogrenci"),
@@ -265,7 +474,7 @@ class PoligonIstemci:
             self.gercek_port = _bos_port_bul(hedef["port"])
             kw = {}
             if p.get("tuzak_tablolar") is not None:
-                kw["tuzak_tablolar"] = p["tuzak_tablolar"]
+                kw["tuzak_tablolar"] = _sinirli_int(p["tuzak_tablolar"], 0, 0, 4)
             self._servis = SahteWebServisi(
                 gizli_deger=self._dogru_cevap,
                 port=self.gercek_port,
@@ -280,8 +489,8 @@ class PoligonIstemci:
             self.gercek_port = _bos_port_bul(hedef["port"])
             kw = {}
             if p.get("gurultu") is not None:
-                kw["gurultu"] = p["gurultu"]
-            if p.get("kodlama"):
+                kw["gurultu"] = _sinirli_int(p["gurultu"], 0, 0, 16)
+            if p.get("kodlama") in ("duz", "hex"):
                 kw["kodlama"] = p["kodlama"]
             self._servis = SahteTrafik(
                 flag=self._dogru_cevap,
@@ -303,6 +512,41 @@ class PoligonIstemci:
             )
             self._servis.baslat()
 
+        elif yontem == "uretec":
+            # Üreteç görevleri (günlük analizi, kodlama, adli analiz, web/banner
+            # keşfi...): içerik her açılışta rastgele üretilir, doğru cevap
+            # üretimle birlikte hesaplanır (bkz. uretilen_gorevler.py).
+            fu = self.gorev["flag_uretimi"]
+            parametreler = dict(self._zorluk_parametreleri())
+            parametreler["_zorluk"] = self.zorluk
+            if self.varyant and "varyant" not in parametreler:
+                parametreler["varyant"] = self.varyant
+            uretim = uretilen_gorevler.uret(
+                fu["uretec"], parametreler,
+                fu.get("sabit_parametreler"), hedef["bind_adres"], dil=dil)
+            self._servis = uretim
+            self._dogru_cevap = uretim.dogru_cevap
+            self.dosya_yolu = uretim.dosya_yolu
+            self.uretim_degiskenleri = dict(uretim.degiskenler)
+
+        elif yontem == "tuzak_kaydi":
+            # carotpot-01: öğrencinin makinesinde AYRI bir CarotPot örneği
+            # yalnızca loopback'te açılır. Doğrulama onun olay kayıtlarından
+            # yapılır (tuzak_kaydini_dogrula); doğru cevap kutusu YOKTUR.
+            p = self._zorluk_parametreleri()
+            self.tuzak_kullanici = "ziyaretci-" + secrets.token_hex(2)
+            self.tuzak_gerekli = _sinirli_int(p.get("gerekli_giris", 1), 1, 1, 50)
+            hizmetler = p.get("hizmetler")
+            if not (isinstance(hizmetler, (list, tuple)) and hizmetler
+                    and all(isinstance(h, str) for h in hizmetler)):
+                hizmetler = ["ftp"]
+            self._servis = TuzakLab(                     # hizmet adlarini ve araligi kendisi de dogrular
+                bind_adres=hedef["bind_adres"],
+                hizmetler=hizmetler,
+                port_araligi=port_araligi(p.get("tuzak_port_araligi")) or (21000, 21999),
+            )
+            self._servis.baslat()
+
         elif yontem == "sistem_kontrolu":
             # fail2ban-01: hiç yerel servis YOK, gerçek sistem aracının
             # (fail2ban) durumu okunur. Doğrulama fail2ban_durumunu_dogrula()
@@ -313,6 +557,10 @@ class PoligonIstemci:
             raise ValueError(f"bilinmeyen flag_uretimi yöntemi: '{yontem}'")
 
         self._baslangic_zamani = time.time()
+        # Baslatilan soru, sunucudan en son okunan sorudur. Numara burada sabitlenir: sunucu puani
+        # yalnizca atanmis soru numarasiyla kabul eder; eskiden bu atama yalnizca arayuzde yapiliyordu.
+        self._yuklu_soru_no = self.aktif_soru_no
+        self._yuklu_ayar_surumu = self.ayar_surumu
         self._bildir("basladi")
 
     def gorevi_durdur(self) -> None:
@@ -324,6 +572,10 @@ class PoligonIstemci:
     # Cevap doğrulama — YEREL, ağa doğru cevap gitmez
     # ------------------------------------------------------------------
     def cevabi_kontrol_et(self, girilen_cevap: str, ipucu_kullanildi: bool = False) -> bool:
+        if self._dogru_cevap is None:
+            # Bu gorev turunde yazilacak bir cevap yok (ufw, fail2ban, tuzak laboratuvari) ya da gorev
+            # baslamadi. Eskiden 'None' yazmak dogru sayiliyordu.
+            return False
         dogru = girilen_cevap.strip() == str(self._dogru_cevap).strip()
         gecen_sure = int(time.time() - (self._baslangic_zamani or time.time()))
         kazanilan = 0
@@ -339,6 +591,12 @@ class PoligonIstemci:
     # Savunma görevleri (ufw-01, fail2ban-01) doğrulaması -- root
     # gerektirir, "kullanici_girdisi" yöntemine göre AYRI ele alınır.
     # ------------------------------------------------------------------
+    def _otomatik_tamamla(self, gecen_sure: int, ozet: str) -> None:
+        """Cevap kutusu olmayan görevler (ufw, fail2ban, CarotPot laboratuvarı)
+        için 'tamamlandi' bildirimi. Puan ve soru numarası öğretmen skoruna
+        yansısın diye cevap alanı kısa bir özetle gönderilir."""
+        self._bildir("tamamlandi", gecen_sure, cevap=ozet, puan=self.aktif_puan())
+
     def ufw_kuralini_dogrula(self, sudo_parolasi: str) -> tuple[bool, str]:
         """ufw-01: `sudo ufw status` çıktısını okur, hedef port için bir
         DENY/REJECT kuralı var mı diye bakar. Bilinçli tasarım: gerçek
@@ -360,7 +618,7 @@ class PoligonIstemci:
         )
         if kural_var:
             gecen_sure = int(time.time() - (self._baslangic_zamani or time.time()))
-            self._bildir("tamamlandi", gecen_sure)
+            self._otomatik_tamamla(gecen_sure, f"ufw: {port_str} engellendi")
             return True, "Kural bulundu: port engellenmiş."
         self._bildir("yanlis_denedi")
         return False, (
@@ -374,12 +632,15 @@ class PoligonIstemci:
         (genelde önceden var olan) jail'in durumunu okur. Komutun
         başarıyla dönmesi ve beklenen başlığı içermesi yeterli sayılır."""
         jail = self.gorev["hedef"]["jail"] if self.gorev else ""
+        if not isinstance(jail, str) or not JAIL_ADI.match(jail):
+            # root olarak calisan komuta arguman olur: yalnizca duz bir jail adi kabul edilir
+            return False, f"geçersiz jail adı: {jail!r}"
         basarili, cikti, hata = sudo_ile_calistir(
             ["fail2ban-client", "status", jail], sudo_parolasi,
         )
         if basarili and "status for the jail" in cikti.lower():
             gecen_sure = int(time.time() - (self._baslangic_zamani or time.time()))
-            self._bildir("tamamlandi", gecen_sure)
+            self._otomatik_tamamla(gecen_sure, f"fail2ban: {jail}")
             return True, cikti.strip()
         self._bildir("yanlis_denedi")
         return False, hata or (
@@ -387,26 +648,80 @@ class PoligonIstemci:
             f"'{jail}' jail'i etkin mi?"
         )
 
+    def tuzak_kaydini_dogrula(self, dil: str = "tr") -> tuple[bool, str]:
+        """carotpot-01: laboratuvar CarotPot'unun olay kayıtlarında, öğrencinin
+        kullanıcı adıyla her tuzak için yeterli sayıda giriş denemesi var mı?
+        (basarili, mesaj) döner. Cevap ağa gitmez, kayıtlar yerel okunur."""
+        lab = self._servis
+        if not isinstance(lab, TuzakLab) or not self.tuzak_kullanici:
+            return False, _dk.sec(_TUZAK_MESAJ["calismiyor"], dil)
+        if not lab.calisiyor_mu():
+            return False, _dk.sec(_TUZAK_MESAJ["durmus"], dil)
+        sayim = {ad: 0 for ad in lab.hizmetler}
+        for o in lab.olaylar(tur="giris", kullanici=self.tuzak_kullanici):
+            if o["hizmet"] in sayim:
+                sayim[o["hizmet"]] += 1
+        ozet = ", ".join(f"{ad.upper()} {min(n, self.tuzak_gerekli)}/{self.tuzak_gerekli}"
+                         for ad, n in sayim.items())
+        if all(n >= self.tuzak_gerekli for n in sayim.values()):
+            gecen_sure = int(time.time() - (self._baslangic_zamani or time.time()))
+            self._otomatik_tamamla(gecen_sure, ozet)
+            return True, _dk.T(_TUZAK_MESAJ["bulundu"], dil, ozet=ozet)
+        self._bildir("yanlis_denedi", cevap=ozet)
+        return False, _dk.T(_TUZAK_MESAJ["yetersiz"], dil, ozet=ozet, kullanici=self.tuzak_kullanici)
+
     # ------------------------------------------------------------------
     # Öğretmen sunucusuyla iletişim
     # ------------------------------------------------------------------
+    @staticmethod
+    def _kodla(deger: str) -> str:
+        """URL sorgusuna yazilacak degeri yuzde-kodlar. Kodlanmazsa bosluklu ya da
+        Turkce karakterli bir isim (Sule Ipek) http.client'te InvalidURL /
+        UnicodeEncodeError verir, '&' ve '=' ise sorguyu bozar."""
+        return urllib.parse.quote(deger, safe="")
+
     def _istek(self, yol: str, gövde: dict, yontem: str = "POST") -> tuple[int, dict]:
-        veri = json.dumps(gövde).encode("utf-8")
-        r = urllib.request.Request(
-            self.ogretmen_adres + yol, data=veri, method=yontem,
-            headers={"Content-Type": "application/json"},
-        )
+        """Ogretmen sunucusuna bir istek gonderir; (HTTP durumu, JSON nesnesi) doner.
+
+        SOZLESME: bu yontem yalnizca BaglantiHatasi (ya da alt sinifi OdaKapaliHatasi) firlatir.
+        Zaman asimi, kopan baglanti, gecersiz adres, JSON olmayan / nesne olmayan / asiri buyuk yanit
+        dahil her ag ve ayristirma hatasi BaglantiHatasi'na cevrilir. Cagiranlar yalnizca bunu
+        yakaladigi icin, baska bir istisna arayuzun periyodik denetimini kalici olarak durdururdu."""
+        if not self.ogretmen_adres.lower().startswith("http://"):
+            raise BaglantiHatasi("gecersiz ogretmen adresi")
         try:
-            with urllib.request.urlopen(r, timeout=5) as resp:
-                return resp.status, json.loads(resp.read())
-        except urllib.error.HTTPError as e:
-            return e.code, json.loads(e.read())
+            veri = json.dumps(gövde).encode("utf-8")
+            r = urllib.request.Request(
+                self.ogretmen_adres + yol, data=veri, method=yontem,
+                headers={"Content-Type": "application/json"},
+            )
+            try:
+                resp = _ACICI.open(r, timeout=ISTEK_ZAMAN_ASIMI)
+                durum = resp.status
+            except urllib.error.HTTPError as e:
+                resp, durum = e, e.code
+            with resp:
+                ham = resp.read(MAKS_YANIT + 1)
+            if len(ham) > MAKS_YANIT:
+                raise BaglantiHatasi("sunucu yaniti cok buyuk")
+            cevap = json.loads(ham)
+            if not isinstance(cevap, dict):
+                raise BaglantiHatasi("sunucu yaniti JSON nesnesi degil")
+            return durum, cevap
+        except BaglantiHatasi:
+            raise
         except urllib.error.URLError as e:
             if isinstance(e.reason, ConnectionRefusedError):
                 raise OdaKapaliHatasi(
                     f"öğretmen sunucusuna bağlantı reddedildi (oda kapanmış olabilir): {e}"
                 ) from e
             raise BaglantiHatasi(f"öğretmen sunucusuna ulaşılamıyor: {e}") from e
+        except ConnectionRefusedError as e:
+            raise OdaKapaliHatasi(f"öğretmen sunucusuna bağlantı reddedildi: {e}") from e
+        except (OSError, http.client.HTTPException, ValueError, TypeError, RecursionError) as e:
+            # OSError: zaman asimi, kopan/sifirlanan baglanti. HTTPException: bozuk yanit, gecersiz URL.
+            # ValueError: JSON olmayan govde, UnicodeError.
+            raise BaglantiHatasi(f"öğretmen sunucusuyla iletişim hatası: {type(e).__name__}: {e}") from e
 
     def _bildir(self, durum: str, sure_sn: float = 0, cevap: str | None = None,
                 puan: int | None = None) -> None:
@@ -430,6 +745,7 @@ class PoligonIstemci:
             yuk = {
                 "ogrenci": self.ogrenci_adi,
                 "sifre": self.oda_sifre,
+                "anahtar": self.anahtar,
                 "gorev_id": self.gorev["id"] if self.gorev else "?",
                 "durum": durum,
                 "sure_sn": sure_sn,
@@ -441,9 +757,50 @@ class PoligonIstemci:
                 yuk["soru_no"] = self._yuklu_soru_no
             if puan is not None:
                 yuk["puan"] = puan
-            self._istek("/ilerleme", yuk)
+            if self.eszamansiz_bildirim:
+                self._bildirimi_kuyruga_koy(yuk)
+            else:
+                self._istek("/ilerleme", yuk)
         except BaglantiHatasi:
             pass  # ağ sorunu görevi engellemez, sadece skor gecikir
+
+    def _bildirimi_kuyruga_koy(self, yuk: dict) -> None:
+        """Bildirimi sirayi koruyan tek bir arka plan is parcacigina verir (cagiran beklemez)."""
+        with self._bildirim_kilidi:
+            if self._bildirim_kuyrugu is None:
+                self._bildirim_kuyrugu = queue.Queue()
+                threading.Thread(target=self._bildirim_iscisi, args=(self._bildirim_kuyrugu,),
+                                 daemon=True).start()
+            self._bildirim_kuyrugu.put(yuk)
+
+    def _bildirim_iscisi(self, kuyruk) -> None:
+        while True:
+            try:
+                yuk = kuyruk.get(timeout=30)
+            except queue.Empty:
+                with self._bildirim_kilidi:
+                    if kuyruk.empty():                    # bosta: is parcacigi biter, gerekince yenisi acilir
+                        if self._bildirim_kuyrugu is kuyruk:
+                            self._bildirim_kuyrugu = None
+                        return
+                continue
+            try:
+                self._istek("/ilerleme", yuk)
+            except BaglantiHatasi:
+                pass
+            finally:
+                kuyruk.task_done()
+
+    def bildirimleri_bekle(self, sure: float = 10.0) -> bool:
+        """Kuyruktaki bildirimler gonderilene kadar (en cok 'sure' sn) bekler. Bittiyse True."""
+        bitis = time.time() + sure
+        while time.time() < bitis:
+            with self._bildirim_kilidi:
+                kuyruk = self._bildirim_kuyrugu
+            if kuyruk is None or kuyruk.unfinished_tasks == 0:
+                return True
+            time.sleep(0.02)
+        return False
 
     def katil(self) -> tuple[bool, str]:
         """Odaya katılmayı dener -- şifre ve isim çakışması kontrolü
@@ -461,9 +818,19 @@ class PoligonIstemci:
             # calisildigini bilmiyor.
             return False, "__BAGLANTI_HATASI__"
 
+        self.son_hata_kodu = None
         if durum == 200:
+            self.anahtar = str(cevap.get("anahtar") or "")
+            # Sunucu adi normallestirir (bastaki/sondaki bosluk, cift bosluk...). Sonraki isteklerde
+            # anahtar o ada bagli oldugundan sunucunun kaydettigi ad kullanilir.
+            kayitli = cevap.get("ad")
+            if isinstance(kayitli, str) and 1 <= len(kayitli) <= 64:
+                self.ogrenci_adi = kayitli
             return True, ""
-        return False, cevap.get("mesaj") or cevap.get("hata", "Bilinmeyen hata")
+        hata = cevap.get("hata")
+        self.son_hata_kodu = hata if isinstance(hata, str) else None
+        mesaj = cevap.get("mesaj") or hata
+        return False, mesaj if isinstance(mesaj, str) and mesaj else "Bilinmeyen hata"
 
     def acik_gorevleri_getir(self) -> list[str]:
         """Öğretmen sunucusuna hangi görev(ler)in açık olduğunu sorar.
@@ -472,12 +839,27 @@ class PoligonIstemci:
         öğrenci katılmadan önce bunu bilmesi gerekiyor.
         """
         _, cevap = self._istek("/gorevler", {}, "GET")
-        self._acik_zorluklar = cevap.get("zorluklar", {}) or {}
-        self._acik_ozel = cevap.get("parametreler", {}) or {}
-        self.sinif_hedef_adres = cevap.get("hedef_adres") or None
-        self.ayar_surumu = int(cevap.get("ayar_surumu", 0) or 0)
-        self.aktif_soru_no = int(cevap.get("aktif_soru_no", 0) or 0)
-        return cevap.get("acik_gorevler", [])
+        # Yanit GUVENILMEZ veridir (duz HTTP; sahte ya da araya giren bir sunucu olabilir): her alan
+        # tur denetiminden gecer, beklenmeyen deger yok sayilir ve hicbiri istisna firlatmaz.
+        zorluklar = cevap.get("zorluklar")
+        self._acik_zorluklar = ({k: v for k, v in zorluklar.items() if isinstance(k, str) and isinstance(v, str)}
+                                if isinstance(zorluklar, dict) else {})
+        ozel = cevap.get("parametreler")
+        self._acik_ozel = ({k: v for k, v in ozel.items() if isinstance(k, str) and isinstance(v, dict)}
+                           if isinstance(ozel, dict) else {})
+        self._acik_varyantlar = {}
+        varyantlar = cevap.get("varyantlar")
+        if isinstance(varyantlar, dict):
+            for k, v in varyantlar.items():
+                no = _sinirli_int(v, 0, 0, 10 ** 6)
+                if isinstance(k, str) and no:
+                    self._acik_varyantlar[k] = no
+        adres = cevap.get("hedef_adres")
+        self.sinif_hedef_adres = adres if isinstance(adres, str) and loopback_adres_mi(adres) else None
+        self.ayar_surumu = _sinirli_int(cevap.get("ayar_surumu"), 0, 0, 10 ** 9)
+        self.aktif_soru_no = _sinirli_int(cevap.get("aktif_soru_no"), 0, 0, 10 ** 9)
+        acik = cevap.get("acik_gorevler")
+        return [g for g in acik if gorev_kimligi_gecerli_mi(g)][:16] if isinstance(acik, list) else []
 
     def atanan_zorluk(self, gorev_id: str) -> str:
         """Ogretmenin bu goreve atadigi zorlugu doner. acik_gorevleri_getir()
@@ -485,12 +867,18 @@ class PoligonIstemci:
         z = self._acik_zorluklar.get(gorev_id, "orta")
         return z if z in ("kolay", "orta", "zor") else "orta"
 
+    def atanan_varyant(self, gorev_id: str) -> int | None:
+        """Ogretmenin bu goreve atadigi soru varyanti (yoksa None).
+        acik_gorevleri_getir() en son cagrildiginda alinan bilgiye dayanir."""
+        v = self._acik_varyantlar.get(gorev_id)
+        return v if v else None
+
     def atanan_parametreler(self, gorev_id: str):
         """Ogretmenin bu goreve 'Soru Olustur' ile atadigi OZEL parametreler.
         Yoksa None -> isimli zorluk on-ayari kullanilir. acik_gorevleri_getir()
         en son cagrildiginda alinan bilgiye dayanir."""
-        p = self._acik_ozel.get(gorev_id)
-        return dict(p) if isinstance(p, dict) and p else None
+        p = parametreleri_temizle(self._acik_ozel.get(gorev_id))
+        return p or None
 
     def sinif_baglanti_durumu(self) -> str:
         """Öğretmenle bağlantının durumunu tek bir sözcükle döner --
@@ -508,10 +896,14 @@ class PoligonIstemci:
         if self.bireysel_mod:
             return "aktif"
         try:
-            _, cevap = self._istek(
-                f"/aktif_mi?ogrenci={self.ogrenci_adi}", {}, "GET",
+            kod, cevap = self._istek(
+                "/aktif_mi?ogrenci=%s&sifre=%s&anahtar=%s" % (
+                    self._kodla(self.ogrenci_adi), self._kodla(self.oda_sifre), self._kodla(self.anahtar)),
+                {}, "GET",
             )
-            return "aktif" if cevap.get("aktif", True) else "atildi"
+            if kod != 200:
+                return "belirsiz"      # 429 (cok deneme), 5xx...: atildigimi GOSTERMEZ, sonraki turda yine sor
+            return "atildi" if cevap.get("aktif") is False else "aktif"
         except OdaKapaliHatasi:
             return "oda_kapandi"
         except BaglantiHatasi:
@@ -560,24 +952,31 @@ class PoligonIstemci:
             return []  # bireysel modda öğretmen yok, mesaj gelmez
         try:
             _, cevap = self._istek(
-                f"/sohbet?ogrenci={self.ogrenci_adi}&son_no={self._son_mesaj_no}",
+                "/sohbet?ogrenci=%s&son_no=%d&sifre=%s&anahtar=%s" % (
+                    self._kodla(self.ogrenci_adi), self._son_mesaj_no,
+                    self._kodla(self.oda_sifre), self._kodla(self.anahtar)),
                 {}, "GET",
             )
-            mesajlar = cevap.get("mesajlar", [])
-            if mesajlar:
-                self._son_mesaj_no = max(m["no"] for m in mesajlar)
-            return mesajlar
+            mesajlar = cevap.get("mesajlar")
+            if not isinstance(mesajlar, list):
+                return []
+            gecerli = [m for m in mesajlar[:500]
+                       if isinstance(m, dict) and isinstance(m.get("no"), int) and not isinstance(m.get("no"), bool)]
+            if gecerli:
+                self._son_mesaj_no = max(self._son_mesaj_no, max(m["no"] for m in gecerli))
+            return gecerli
         except BaglantiHatasi:
             return []
 
     def mesaj_gonder(self, metin: str) -> bool:
         """Öğrenci öğretmene mesaj yazar (çift yönlü sohbet)."""
         try:
-            self._istek("/mesaj", {
+            durum, _ = self._istek("/mesaj", {
                 "ogrenci": self.ogrenci_adi,
-                "kimden": "ogrenci",
+                "sifre": self.oda_sifre,
+                "anahtar": self.anahtar,
                 "metin": metin,
             })
-            return True
+            return durum == 200   # sifre/oda hatasinda eskiden hep True donerdi
         except BaglantiHatasi:
             return False

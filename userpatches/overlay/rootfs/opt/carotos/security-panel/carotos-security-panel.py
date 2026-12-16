@@ -8,7 +8,7 @@ execution via pkexec.
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Gdk, GLib
+from gi.repository import Gtk, GLib
 import subprocess
 import shutil
 import threading
@@ -16,28 +16,55 @@ import shlex
 import signal
 import json
 import os
+import sys
+
+_ORTAK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ortak")
+if _ORTAK not in sys.path:
+    sys.path.insert(0, _ORTAK)
+import dil  # noqa: E402  (ortak dil katmani: ortak/dil.py)
 
 CONFIG_DIR = os.path.join(os.path.expanduser("~"), ".config", "carotos-panel")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "settings.json")
-DEFAULT_SETTINGS = {"language": "tr", "theme": "dark"}
+
+def _varsayilan_dil():
+    """Ilk acilis dili: sistem dili etkin (cevirisi hazir) bir dilse o,
+    degilse 'en'. Kayitli bir ayar varsa o yine onceliklidir (bkz. ortak/dil.py)."""
+    return dil.varsayilan_dil()
+
+
+DEFAULT_SETTINGS = {"language": _varsayilan_dil(), "theme": "dark"}
 
 
 def load_settings():
     try:
         with open(CONFIG_PATH, "r", encoding="utf-8") as fh:
             data = json.load(fh)
-            return {**DEFAULT_SETTINGS, **data}
     except Exception:
         return dict(DEFAULT_SETTINGS)
+    if not isinstance(data, dict):
+        return dict(DEFAULT_SETTINGS)
+    ayar = {**DEFAULT_SETTINGS, **data}
+    # Elle bozulmus tek bir deger paneli acilamaz hale getirmesin (G-13)
+    for anahtar in ("language", "theme"):
+        if not isinstance(ayar.get(anahtar), str):
+            ayar[anahtar] = DEFAULT_SETTINGS[anahtar]
+    aglar = ayar.get("onayli_aglar", [])
+    if not isinstance(aglar, list) or not all(isinstance(a, str) for a in aglar):
+        ayar.pop("onayli_aglar", None)   # bozuk liste: aglar bir sonraki taramada yeniden sorulur
+    return ayar
 
 
 def save_settings(settings):
     try:
         os.makedirs(CONFIG_DIR, exist_ok=True)
-        with open(CONFIG_PATH, "w", encoding="utf-8") as fh:
+        # Gecici dosya + os.replace: yarida kesilen yazma ayar dosyasini bozmaz (G-13)
+        gecici = CONFIG_PATH + ".tmp"
+        fd = os.open(gecici, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(settings, fh, indent=2)
+        os.replace(gecici, CONFIG_PATH)
     except Exception:
-        pass
+        pass  # ayar kaydi araclarin calismasini engellemez; yalnizca tercih kaybolur
 
 
 STRINGS = {
@@ -45,8 +72,29 @@ STRINGS = {
     "sidebar_title": {"tr": "CarotOS", "en": "CarotOS"},
     "run": {"tr": "Çalıştır", "en": "Run"},
     "run_root": {"tr": "Root ile çalıştır", "en": "Run as root"},
+    "root_arg_hata": {
+        "tr": "Yönetici yetkisiyle çalıştırırken alanlarda '-' ile başlayan seçenek olamaz. Seçeneği kaldır ya da yetkisiz çalıştır.",
+        "en": "With administrator rights, fields can't contain options that start with '-'. Remove the option or run without root.",
+    },
+    "hedef_secenek_hata": {
+        "tr": "“Ek parametreler” alanında hedefi değiştiren seçenek olamaz ({secenek}). Hedefi “Hedef URL” alanına yaz; etik onay ona göre sorulur.",
+        "en": "The “Extra parameters” field can't contain an option that changes the target ({secenek}). Put the target in the “Target URL” field; the ethics check is based on it.",
+    },
+    "sayi_hata": {
+        "tr": "“{alan}” alanı 1 ile 100000 arasında bir sayı olmalı.",
+        "en": "The “{alan}” field must be a number between 1 and 100000.",
+    },
     "stop": {"tr": "Durdur", "en": "Stop"},
+    "durdurma_iptal": {
+        "tr": "Durdurulamadı: yönetici onayı alınamadı. Araç çalışmaya devam ediyor.",
+        "en": "Could not stop: administrator approval was not given. The tool is still running.",
+    },
+    "durdurma_hata": {"tr": "Durdurulamadı (çıkış kodu {code}).", "en": "Could not stop (exit code {code})."},
     "clear": {"tr": "Çıktıyı temizle", "en": "Clear output"},
+    "explain": {"tr": "Açıkla", "en": "Explain"},
+    "explain_tip": {"tr": "Komutu çalıştırmadan ne yapacağını, bayraklarını ve bıraktığı izi anlatır.",
+                    "en": "Explains what the command will do, its flags and the traces it leaves, without running it."},
+    "explain_yok": {"tr": "Komut Açıklayıcı bulunamadı.", "en": "Command Explainer not found."},
     "ready": {"tr": "Hazır", "en": "Ready"},
     "running": {"tr": "{tool} çalışıyor…", "en": "{tool} running…"},
     "settings": {"tr": "Ayarlar", "en": "Settings"},
@@ -81,12 +129,193 @@ STRINGS = {
     "firewall_checking": {"tr": "Kontrol ediliyor…", "en": "Checking…"},
     "firewall_updating": {"tr": "Güncelleniyor…", "en": "Updating…"},
     "refresh": {"tr": "Yenile", "en": "Refresh"},
+    "onayli_baslik": {"tr": "Onaylı ağlar", "en": "Confirmed networks"},
+    "onayli_aciklama": {
+        "tr": "Araçlar bir özel ağı taramadan önce “Bu ağ sana mı ait?” diye sorar ve cevabını hatırlar. Buradan unutturabilirsin.",
+        "en": "Before a tool scans a private network it asks “Is this network yours?” and remembers the answer. You can make it forget here.",
+    },
+    "onayli_sayi": {"tr": "Hatırlanan ağ sayısı: {n}", "en": "Remembered networks: {n}"},
+    "onayli_sifirla": {"tr": "Onaylı ağları sıfırla", "en": "Reset confirmed networks"},
+    # Etik koruma (ortak/etik_koruma.py). Metin bize aittir; hicbir yasadan
+    # madde/ceza atfi yoktur ve hukuki tavsiye degildir.
+    "etik_baslik": {"tr": "Bu hedef sana ait görünmüyor", "en": "This target doesn't look like yours"},
+    "etik_metin": {
+        "tr": "Bu hedef senin kendi makinene ya da bir laboratuvara benzemiyor.\n\n"
+              "Yalnızca sahibi olduğun ya da yazılı izin aldığın sistemleri test et. "
+              "İzinsiz tarama veya erişim denemesi birçok ülkede yasalara aykırı olabilir; "
+              "yerel kuralları kendin kontrol etmelisin. Bu uyarı hukuki tavsiye değildir.\n\n"
+              "Güvenle deneyebileceğin yerler: kendi makinen (127.0.0.1) ve CarotOS Poligon.",
+        "en": "This target doesn't look like your own machine or a lab.\n\n"
+              "Only test systems you own or have written permission to test. "
+              "Scanning or trying to access systems without permission may be against the law "
+              "in many countries; check the local rules yourself. This notice is not legal advice.\n\n"
+              "Safe places to practise: your own machine (127.0.0.1) and CarotOS Poligon.",
+    },
+    "etik_yaz": {"tr": "Devam etmek için hedefi aynen yaz:", "en": "To continue, type the target exactly:"},
+    "etik_devam": {"tr": "Devam et", "en": "Continue"},
+    "etik_iptal": {"tr": "Vazgeç", "en": "Cancel"},
+    "etik_ozel_baslik": {"tr": "Bu ağ sana mı ait?", "en": "Is this your network?"},
+    "etik_ozel_metin": {
+        "tr": "Hedef özel bir ağda ({ag}). Okul, iş yeri ya da kafe gibi başkasına ait bir ağ olabilir.\n\n"
+              "Bu ağ sana mı ait, ya da burada test yapmak için izin aldın mı? "
+              "Evet dersen bu ağ hatırlanır ve bir daha sorulmaz.",
+        "en": "The target is on a private network ({ag}). It may belong to someone else, "
+              "like a school, workplace or café.\n\n"
+              "Does this network belong to you, or do you have permission to test here? "
+              "If you say yes, this network is remembered and you won't be asked again.",
+    },
+    "etik_ozel_metin_ad": {
+        "tr": "Hedef özel bir ağda ({ag}). Okul, iş yeri ya da kafe gibi başkasına ait bir ağ olabilir.\n\n"
+              "Bu ağ sana mı ait, ya da burada test yapmak için izin aldın mı? "
+              "Tek sözcüklü bir makine adının hangi ağa ait olduğu bilinemediği için bu cevap hatırlanmaz; her seferinde sorulur.",
+        "en": "The target is on a private network ({ag}). It may belong to someone else, "
+              "like a school, workplace or café.\n\n"
+              "Does this network belong to you, or do you have permission to test here? "
+              "A one-word machine name doesn't tell which network it is on, so this answer isn't remembered; you'll be asked every time.",
+    },
+    "etik_ozel_evet": {"tr": "Evet, bu benim ağım / iznim var", "en": "Yes, it's my network / I have permission"},
+    "etik_iptal_mesaj": {
+        "tr": "Etik onay verilmedi, araç çalıştırılmadı.",
+        "en": "Ethics confirmation not given; the tool was not run.",
+    },
 }
 
 
+STRINGS = dil.zenginlestir(STRINGS)     # tr/en sozlukleri her dil icin yedekli (ortak/dil.py)
+
+
 def T(key, lang, **kw):
-    text = STRINGS.get(key, {}).get(lang, key)
-    return text.format(**kw) if kw else text
+    return dil.T(STRINGS.get(key), lang, key, **kw)
+
+
+def _dil_secici_doldur(combo):
+    """Dil seciciyi cevirisi hazir dillerle doldurur (taslaklar '(beta)')."""
+    for kod, ad, taslak in dil.etkin_diller():
+        combo.append(kod, dil.secici_adi(kod, ad, taslak))
+
+
+def root_icin_guvenli_mi(values):
+    """Yonetici yetkisiyle calisacak komutlarda kullanici metni arguman olarak
+    '-' ile baslayan bir secenek gibi davranmamali. pkexec parola penceresi
+    yalnizca programi gosterir, argumanlari gostermez; ornegin tcpdump filtresine
+    yapistirilmis '-z komut' root olarak calisirdi. Combo indeksleri (int) sayilmaz.
+
+    Bu, kullaniciya erken ve anlasilir ret iletisi veren ilk elektir: tirnak ve ters
+    bolu bosluga cevrilir ki '"-z"', \\-z gibi yazimlar da yakalansin (G-01). Asil
+    guvence, araca giden argv'yi denetleyen root_argv_guvenli_mi'dir."""
+    for deger in values.values():
+        if not isinstance(deger, str):
+            continue
+        temiz = deger.translate(str.maketrans("\"'\\", "   "))
+        if any(p.startswith("-") for p in temiz.split()):
+            return False
+    return True
+
+
+_SABLON_ON = "@@carotos-deger-"
+
+
+def root_argv_guvenli_mi(build, values):
+    """Root olarak calisacak komutun GERCEKTEN araca gidecek argv'sini denetler (G-01).
+
+    Komut iki kez kurulur: kullanicinin degerleriyle ve her dolu metin alaninin yerine
+    bir yer tutucuyla. Yer tutucuyla kurulan argv kodun sablonudur: yer tutucu icermeyen
+    elemanlar koddan gelen sabit seceneklerdir. Gercek argv sablonla eleman eleman
+    eslesmeli (uzunluk ayni, sabit elemanlar aynen); kullanicidan gelen hicbir eleman
+    '-' ile baslayamaz. Tek istisna: koddan gelen '--' elemanindan sonrasi arac icin
+    secenek degildir (tcpdump filtresi tek arguman olarak oraya konur). Boylece shlex'in
+    tirnak/ters bolu islemesi, sekme ya da satir sonu denetimi atlatamaz."""
+    try:
+        gercek = [c for c in build(values) if c != ""]
+        sablon_degerleri = {
+            k: (_SABLON_ON + k + "@@" if isinstance(d, str) and d.strip() else d)
+            for k, d in values.items()}
+        sablon = [c for c in build(sablon_degerleri) if c != ""]
+    except Exception:  # noqa: BLE001  (kurulamayan komut root olarak calistirilmaz)
+        return False
+    if not gercek or len(gercek) != len(sablon):
+        return False
+    secenek_sonu = False
+    for g, s in zip(gercek, sablon):
+        if not isinstance(g, str) or not isinstance(s, str):
+            return False
+        if _SABLON_ON in s:                    # kullanicidan gelen eleman
+            if g.startswith("-") and not secenek_sonu:
+                return False
+        elif g != s:                           # sabit eleman degismis: beklenmeyen bicim
+            return False
+        elif s == "--":
+            secenek_sonu = True
+    return True
+
+
+# sqlmap'te hedefi belirleyen secenekler (G-06): -u/--url, -d, -l, -m, -r, -g, -c, -x.
+# "Ek parametreler" alanina yazilirsa etik koruma "Hedef URL" alanina bakarken baska bir
+# hedefe saldirilirdi. Degerlendirmek yerine reddedilir: -m/-r/-l/-c dosyadan hedef okur,
+# dosyanin icerigini siniflamak mumkun degil; tek ve anlasilir kural "hedef, hedef alanina".
+_SQLMAP_HEDEF_KISA = frozenset("udlmrgcx")
+_SQLMAP_ARGSIZ_KISA = frozenset("abfho")     # arguman almayan kisa bayraklar (-a -b -f -h -o)
+_SQLMAP_HEDEF_UZUN = ("url", "sitemap-url", "direct", "logfile", "bulkfile",
+                      "requestfile", "googledork", "configfile")
+
+
+def hedef_degistiren_secenek(arac, values):
+    """sqlmap ek parametrelerinde hedefi degistiren ilk secenegi dondurur; yoksa None.
+    Uzun seceneklerin kisaltmalari (--ur) ve birlesik kisa bayraklar (-bu) da yakalanir."""
+    if arac != "sqlmap":
+        return None
+    metin = _v(values, "extra")
+    if not metin:
+        return None
+    try:
+        jetonlar = shlex.split(metin)
+    except ValueError:
+        return None                            # komut kurulurken build_error iletisi verilir
+    for j in jetonlar:
+        if j.startswith("--"):
+            ad = j[2:].split("=", 1)[0].lower()
+            if ad and any(h.startswith(ad) for h in _SQLMAP_HEDEF_UZUN):
+                return j.split("=", 1)[0]
+        elif j.startswith("-") and len(j) > 1:
+            for c in j[1:]:
+                if c in _SQLMAP_HEDEF_KISA:
+                    return j
+                if c not in _SQLMAP_ARGSIZ_KISA:
+                    break                      # gerisi bu secenegin degeri
+    return None
+
+
+def sayi_gecerli_mi(metin, en_az=1, en_cok=100000):
+    """Paket sayisi gibi alanlar: bos birakilirsa arac sonsuza dek yakalar (G-08)."""
+    metin = metin.strip() if isinstance(metin, str) else ""
+    return (metin.isascii() and metin.isdigit() and len(metin) <= 6
+            and en_az <= int(metin) <= en_cok)
+
+
+UFW_AYAR = "/etc/ufw/ufw.conf"
+
+
+def guvenlik_duvari_durumu(yol):
+    """ufw'nin acik olup olmadigini parola istemeden okur (G-10): True/False, okunamazsa None.
+
+    /etc/ufw/ufw.conf herkesce okunabilir; 'ufw enable/disable' buradaki ENABLED degerini
+    degistirir. 'pkexec ufw status' her acilista parola isterdi ve cevrilmis ciktida
+    'Status: active' eslesmezdi."""
+    try:
+        with open(yol, encoding="utf-8", errors="replace") as fh:
+            satirlar = fh.read(65536).splitlines()
+    except OSError:
+        return None
+    durum = None
+    for satir in satirlar:                     # kabuk dosyasi gibi okunur: son atama gecerli
+        satir = satir.strip()
+        if satir.startswith("ENABLED="):
+            deger = satir.split("=", 1)[1].strip().strip("'\"").lower()
+            durum = True if deger == "yes" else False if deger == "no" else None
+    return durum
+
+
+CIKTI_SATIR_SINIRI = 5000                      # cikti alaninda tutulan en cok satir (G-08)
 
 
 def _v(values, key, default=""):
@@ -143,6 +372,7 @@ TOOLS = [
             ["nmap", "-sS", _v(v, "target")]
         ),
         "requires": ["target"],
+        "hedef_alani": "target",   # etik koruma: ortak/etik_koruma.py
     },
     {
         "name": "tcpdump",
@@ -164,9 +394,14 @@ TOOLS = [
             ("filter", {"tr": "Filtre (opsiyonel)", "en": "Filter (optional)"}, "text", "",
              {"tr": "örn. port 80", "en": "e.g. port 80"}),
         ],
+        # Filtre bir yakalama ifadesidir, secenek degil: shlex ile ayrilip (eski tirnakli
+        # yazimlar calismaya devam etsin) TEK arguman olarak '--' ardindan verilir; tcpdump
+        # ifadeyi kendisi ayristirir. Boylece filtreye yazilan '-z', '-w' hicbir zaman
+        # secenek olarak okunmaz (G-01).
         "build": lambda v: ["tcpdump", "-i", _v(v, "iface", "eth0"), "-c", _v(v, "count", "50")]
-        + (shlex.split(_v(v, "filter")) if _v(v, "filter") else []),
+        + (["--", " ".join(shlex.split(_v(v, "filter")))] if _v(v, "filter") else []),
         "requires": ["iface"],
+        "sayi_alanlari": ["count"],
     },
     {
         "name": "tshark",
@@ -188,6 +423,7 @@ TOOLS = [
         ],
         "build": lambda v: ["tshark", "-i", _v(v, "iface", "eth0"), "-c", _v(v, "count", "50")],
         "requires": ["iface"],
+        "sayi_alanlari": ["count"],
     },
     {
         "name": "aircrack-ng",
@@ -227,6 +463,7 @@ TOOLS = [
         ],
         "build": lambda v: ["nikto", "-h", _v(v, "target")],
         "requires": ["target"],
+        "hedef_alani": "target",
     },
     {
         "name": "sqlmap",
@@ -249,6 +486,7 @@ TOOLS = [
         "build": lambda v: ["sqlmap", "-u", _v(v, "url")]
         + (shlex.split(_v(v, "extra")) if _v(v, "extra") else []),
         "requires": ["url"],
+        "hedef_alani": "url",
     },
     {
         "name": "john",
@@ -296,6 +534,7 @@ TOOLS = [
         "build": lambda v: ["hydra", "-L", _v(v, "userlist"), "-P", _v(v, "passlist"),
                             _v(v, "target"), _v(v, "service", "ssh")],
         "requires": ["target", "userlist", "passlist"],
+        "hedef_alani": "target",
     },
     {
         "name": "ufw",
@@ -348,86 +587,132 @@ TOOLS = [
         "requires": [],
     },
 ]
+TOOLS = dil.zenginlestir(TOOLS)         # arac metinleri de her dil icin yedekli
+
+
+# ===========================================================================
+# Arayüz (CarotOS ortak grafit teması)
+# ===========================================================================
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ORTAK = os.path.join(os.path.dirname(BASE_DIR), "ortak")
+for _y in (ORTAK, BASE_DIR):
+    if _y not in sys.path:
+        sys.path.insert(0, _y)
+
+import etik_koruma  # noqa: E402
+import tema  # noqa: E402
+import yetkili  # noqa: E402  (root programlari yalniz sistem dizinlerinde aranir: G-12)
+
+_ACIKLA = os.path.join(os.path.dirname(BASE_DIR), "acikla")
+if _ACIKLA not in sys.path:
+    sys.path.insert(0, _ACIKLA)
+try:
+    import acikla_motor  # Komut Açıklayıcı: komutu ÇALIŞTIRMADAN ayrıştırır
+except ImportError:  # noqa: BLE001
+    acikla_motor = None
+from bekleme_cubugu import SweepBar  # noqa: E402
+
+ETIK_GUNLUGU = os.path.join(CONFIG_DIR, "etik-gunlugu.log")
+
+VURGU = "guvenlik"        # ortak/tema.py: kehribar
+
+# Araç -> kenar menüsü simgesi
+TOOL_IKON = {
+    "nmap": "hedef", "tcpdump": "ag", "tshark": "liste", "aircrack-ng": "kilit",
+    "nikto": "arama", "sqlmap": "elmas", "john": "kilit", "hydra": "kisi",
+    "ufw": "kalkan", "fail2ban": "yasak",
+}
+
+LOGO_CANDIDATES = [
+    "/usr/share/icons/carotos/security-panel-icon.png",
+    "/usr/share/carotos/welcome/logo.png",
+]
+
+
+def find_logo():
+    for path in LOGO_CANDIDATES:
+        if os.path.isfile(path):
+            return path
+    return None
 
 
 class ToolPage(Gtk.Box):
+    """Bir aracın sayfası. Örnekler stack yerine yeniden kullanılır; böylece
+    araçlar arasında geçince çıktı korunur."""
+
     def __init__(self, tool, app):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         self.tool = tool
         self.app = app
         self.widgets = {}
         self.process = None
-        self.set_border_width(20)
+        self.run_as_root = False
 
-        self.title = Gtk.Label(xalign=0)
-        self.pack_start(self.title, False, False, 0)
-        self.tagline = Gtk.Label(xalign=0)
-        self.pack_start(self.tagline, False, False, 0)
+        # Açıklama kartı
+        dis, ic = tema.kart()
+        self.what = tema.etiket("", None, sar=True, genislik=100)
+        ic.pack_start(self.what, False, False, 0)
+        self.when = tema.etiket("", "kart-alt", sar=True, genislik=100)
+        ic.pack_start(self.when, False, False, 0)
+        self.example = tema.etiket("", "kart-alt", sar=True, genislik=100)
+        ic.pack_start(self.example, False, False, 0)
+        self.pack_start(dis, False, False, 0)
 
-        self.info = Gtk.Label(xalign=0)
-        self.info.set_line_wrap(True)
-        self.info.set_xalign(0)
-        info_frame = Gtk.Frame()
-        info_frame.get_style_context().add_class("info-frame")
-        info_inner = Gtk.Box()
-        info_inner.set_border_width(10)
-        info_inner.pack_start(self.info, True, True, 0)
-        info_frame.add(info_inner)
-        self.pack_start(info_frame, False, False, 4)
-
-        self.form = Gtk.Grid(column_spacing=12, row_spacing=8)
-        self.pack_start(self.form, False, False, 6)
+        # Form kartı
+        fdis, fic = tema.kart()
+        self.form = Gtk.Grid(column_spacing=12, row_spacing=10)
+        fic.pack_start(self.form, False, False, 0)
         self._build_fields()
-
-        self.root_hint = Gtk.Label(xalign=0)
-        self.root_hint.set_line_wrap(True)
-        self.root_hint.get_style_context().add_class("hint-label")
-        self.pack_start(self.root_hint, False, False, 0)
-
-        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.pack_start(btn_row, False, False, 4)
-
-        self.run_btn = Gtk.Button()
-        self.run_btn.get_style_context().add_class("suggested-action")
-        self.run_btn.connect("clicked", lambda b: self.run(as_root=False))
-        btn_row.pack_start(self.run_btn, False, False, 0)
-
-        self.root_btn = Gtk.Button()
-        self.root_btn.connect("clicked", lambda b: self.run(as_root=True))
-        btn_row.pack_start(self.root_btn, False, False, 0)
-
-        self.stop_btn = Gtk.Button()
+        self.root_hint_kutu, self.root_hint = tema.not_kutusu("", "uyari")
+        self.root_hint_kutu.set_no_show_all(True)
+        fic.pack_start(self.root_hint_kutu, False, False, 4)
+        btn_row = Gtk.Box(spacing=8)
+        self.run_btn = tema.dugme("", "ana", lambda: self.run(False))
+        self.root_btn = tema.dugme("", None, lambda: self.run(True))
+        # Kabuk.icerik her sayfa seciminde show_all() cagirir; bayrak olmadan dugme
+        # root gerekmeyen araclarda da gorunurdu (G-02). Gorunurlugu retranslate belirler.
+        self.root_btn.set_no_show_all(True)
+        self.stop_btn = tema.dugme("", "tehlike", self.stop)
         self.stop_btn.set_sensitive(False)
-        self.stop_btn.connect("clicked", self.stop)
+        self.clear_btn = tema.dugme("", "duz", lambda: self.output_buffer.set_text(""))
+        self.explain_btn = tema.dugme("", None, self.explain)
+        btn_row.pack_start(self.run_btn, False, False, 0)
+        btn_row.pack_start(self.root_btn, False, False, 0)
         btn_row.pack_start(self.stop_btn, False, False, 0)
-
-        self.clear_btn = Gtk.Button()
-        self.clear_btn.connect("clicked", lambda b: self.output_buffer.set_text(""))
+        btn_row.pack_start(self.explain_btn, False, False, 0)
         btn_row.pack_end(self.clear_btn, False, False, 0)
+        fic.pack_start(btn_row, False, False, 0)
+        self.pack_start(fdis, False, False, 0)
 
-        self.preview = Gtk.Label(xalign=0)
-        self.preview.set_selectable(True)
-        self.preview.set_line_wrap(True)
-        self.preview.get_style_context().add_class("preview-label")
+        # Çıktı
+        self.preview = tema.etiket("", "mono", sar=True, sec=True)
         self.pack_start(self.preview, False, False, 0)
-
+        cdis, cic = tema.kart(2, 0)
         scroller = Gtk.ScrolledWindow()
+        scroller.set_min_content_height(280)
         scroller.set_vexpand(True)
-        scroller.set_shadow_type(Gtk.ShadowType.IN)
-        self.output_view = Gtk.TextView()
-        self.output_view.set_editable(False)
-        self.output_view.set_cursor_visible(False)
-        self.output_view.set_monospace(True)
+        self.output_view = Gtk.TextView(editable=False, cursor_visible=False, monospace=True)
         self.output_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.output_view.set_left_margin(10)
+        self.output_view.set_right_margin(10)
+        self.output_view.set_top_margin(8)
         self.output_buffer = self.output_view.get_buffer()
+        # Tek kaydirma isareti yeniden kullanilir: her satirda yeni isaret acilmaz (G-08)
+        self._son_isaret = self.output_buffer.create_mark(None, self.output_buffer.get_end_iter(), False)
+        self._kuyruk = []
+        self._kuyruk_kilit = threading.Lock()
+        self._bosaltma_bekliyor = False
         scroller.add(self.output_view)
-        self.pack_start(scroller, True, True, 0)
+        cic.pack_start(scroller, True, True, 0)
+        self.pack_start(cdis, True, True, 0)
 
     def _build_fields(self):
         for i, field in enumerate(self.tool["fields"]):
             key, label, kind, default, *rest = field
             placeholder = rest[0] if rest else None
-            lbl = Gtk.Label(xalign=0)
+            lbl = tema.etiket("", "soluk")
+            lbl.set_valign(Gtk.Align.CENTER)
             self.form.attach(lbl, 0, i, 1, 1)
             if kind == "combo":
                 widget = Gtk.ComboBoxText()
@@ -443,7 +728,7 @@ class ToolPage(Gtk.Box):
                 widget = Gtk.Entry()
                 if isinstance(default, str):
                     widget.set_text(default)
-                widget.set_width_chars(32)
+                widget.set_width_chars(34)
                 options = None
             self.form.attach(widget, 1, i, 1, 1)
             self.widgets[key] = {"kind": kind, "widget": widget, "label": label,
@@ -452,15 +737,9 @@ class ToolPage(Gtk.Box):
     def retranslate(self):
         lang = self.app.lang
         t = self.tool
-        self.title.set_markup(f"<span size='xx-large' weight='bold'>{t['name']}</span>")
-        self.tagline.set_markup(f"<span foreground='{self.app.accent}'>{t['tagline'][lang]}</span>")
-        info_markup = (
-            f"{GLib.markup_escape_text(t['what'][lang])}\n\n"
-            f"<b>{T('when_to_use', lang)}:</b> {GLib.markup_escape_text(t['when'][lang])}\n"
-            f"<b>{T('example', lang)}:</b> {GLib.markup_escape_text(t['example'][lang])}"
-        )
-        self.info.set_markup(info_markup)
-
+        self.what.set_text(t["what"][lang])
+        self.when.set_text(f"{T('when_to_use', lang)}: {t['when'][lang]}")
+        self.example.set_text(f"{T('example', lang)}: {t['example'][lang]}")
         for key, d in self.widgets.items():
             d["lbl"].set_text(d["label"][lang])
             if d["kind"] == "combo":
@@ -471,25 +750,22 @@ class ToolPage(Gtk.Box):
                 d["widget"].set_active(active if active >= 0 else 0)
             elif d["kind"] == "file":
                 d["widget"].set_title(T("choose_file", lang))
-            else:
-                if d["placeholder"]:
-                    d["widget"].set_placeholder_text(d["placeholder"][lang])
-
+            elif d["placeholder"]:
+                d["widget"].set_placeholder_text(d["placeholder"][lang])
         self.run_btn.set_label(T("run", lang))
         self.root_btn.set_label(T("run_root", lang))
         self.stop_btn.set_label(T("stop", lang))
         self.clear_btn.set_label(T("clear", lang))
-
+        self.explain_btn.set_label(T("explain", lang))
+        self.explain_btn.set_tooltip_text(T("explain_tip", lang))
         if t.get("needs_root"):
-            self.root_hint.set_markup(f"⚠ {GLib.markup_escape_text(T('root_hint', lang))}")
-            self.root_hint.show()
-            self.root_btn.show()
+            self.root_hint.set_text(T("root_hint", lang))
+            self.root_hint_kutu.set_visible(True)
+            self.root_hint_kutu.show_all()
+            self.root_btn.set_visible(True)
         else:
-            self.root_hint.hide()
-            if t.get("root_optional"):
-                self.root_btn.show()
-            else:
-                self.root_btn.hide()
+            self.root_hint_kutu.set_visible(False)
+            self.root_btn.set_visible(bool(t.get("root_optional")))
 
     def _collect(self):
         values = {}
@@ -505,59 +781,220 @@ class ToolPage(Gtk.Box):
 
     def run(self, as_root):
         lang = self.app.lang
+        # Root yalnizca root isteyen ya da root'u istege bagli araclarda (G-02)
+        if as_root and not (self.tool.get("needs_root") or self.tool.get("root_optional")):
+            return
         values = self._collect()
         for req in self.tool.get("requires", []):
             if not _v(values, req):
                 self.append(f"[!] {T('needs_target', lang)}\n")
                 return
+        for alan in self.tool.get("sayi_alanlari", []):
+            if not sayi_gecerli_mi(_v(values, alan)):
+                self.append(f"[!] {T('sayi_hata', lang, alan=self.widgets[alan]['label'][lang])}\n")
+                return
+        if as_root and not (root_icin_guvenli_mi(values)
+                            and root_argv_guvenli_mi(self.tool["build"], values)):
+            self.append(f"[!] {T('root_arg_hata', lang)}\n")
+            return
+        secenek = hedef_degistiren_secenek(self.tool["name"], values)
+        if secenek:
+            self.append(f"[!] {T('hedef_secenek_hata', lang, secenek=secenek)}\n")
+            return
+        if not self._etik_onay(values):
+            return
         try:
             cmd = self.tool["build"](values)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self.append(f"[!] {T('build_error', lang, err=exc)}\n")
             return
         cmd = [c for c in cmd if c != ""]
         if not cmd:
             return
-        resolved = resolve_binary(cmd[0])
-        if resolved is None:
-            self.append(f"[!] {T('not_found', lang, cmd=cmd[0])}\n")
-            return
-        cmd[0] = resolved
-        self.run_as_root = as_root
         if as_root:
-            cmd = ["pkexec"] + cmd
-        self.preview.set_markup("<tt>$ " + GLib.markup_escape_text(" ".join(shlex.quote(c) for c in cmd)) + "</tt>")
+            # Root olarak calisacak program ve pkexec'in kendisi kullanicinin PATH'inden
+            # degil, yalnizca sistem dizinlerinden bulunur (G-12; ortak/yetkili.py).
+            resolved = yetkili.sistem_yolu(cmd[0])
+            pkexec = yetkili.sistem_yolu("pkexec")
+            if resolved is None or pkexec is None:
+                self.append(f"[!] {T('not_found', lang, cmd=cmd[0] if resolved is None else 'pkexec')}\n")
+                return
+            cmd = [pkexec, resolved] + cmd[1:]
+        else:
+            resolved = resolve_binary(cmd[0])
+            if resolved is None:
+                self.append(f"[!] {T('not_found', lang, cmd=cmd[0])}\n")
+                return
+            cmd[0] = resolved
+        self.run_as_root = as_root
+        self.preview.set_text("$ " + " ".join(shlex.quote(c) for c in cmd))
         self.output_buffer.set_text("")
         self.run_btn.set_sensitive(False)
         self.root_btn.set_sensitive(False)
         self.stop_btn.set_sensitive(True)
-        self.app.set_status(T("running", lang, tool=self.tool["name"]))
+        self.app.calisiyor(True, T("running", lang, tool=self.tool["name"]))
         threading.Thread(target=self._worker, args=(cmd,), daemon=True).start()
+
+    def explain_text(self):
+        """Formdaki değerlerle kurulacak komutun açıklaması (komut çalıştırılmaz, etik onayı gerekmez)."""
+        lang = self.app.lang
+        if acikla_motor is None:
+            return T("explain_yok", lang)
+        try:
+            cmd = [c for c in self.tool["build"](self._collect()) if c != ""]
+        except Exception:  # noqa: BLE001  (eksik alan: yalnızca araç adını açıkla)
+            cmd = [self.tool["name"]]
+        return acikla_motor.acikla(shlex.join(cmd or [self.tool["name"]]), lang)
+
+    def explain(self):
+        self.output_buffer.set_text(self.explain_text())
+
+    def _etik_onay(self, values):
+        """Baska bir sisteme dokunabilecek araclarda hedefi siniflar; yerel
+        degilse kullanicidan onay ister (bkz. ortak/etik_koruma.py). Egitici
+        surtunmedir, guvenlik kontrolu degildir. Karar gunluge yazilir."""
+        alan = self.tool.get("hedef_alani")
+        if not alan:
+            return True
+        lang = self.app.lang
+        metin = _v(values, alan)
+        arac = self.tool["name"]
+        onayli = self.app.settings.get("onayli_aglar", [])
+        karar = etik_koruma.degerlendir(metin, onayli)
+        if not karar["gerek"]:
+            if karar["sinif"] == etik_koruma.OZEL:   # daha once onaylanmis ag
+                etik_koruma.gunluge_yaz(ETIK_GUNLUGU, arac, metin, karar["sinif"], "hatirlanan")
+            return True
+        hatirla = karar.get("hatirla", [])
+        if karar["tur"] == "ozel":
+            # Tek sozcuklu adlar hatirlanmaz (G-05): metin de "bir daha sorulmaz" demesin
+            metin_anahtari = ("etik_ozel_metin" if set(karar["aglar"]) <= set(hatirla)
+                              else "etik_ozel_metin_ad")
+            onay = self._etik_pencere(
+                T("etik_ozel_baslik", lang),
+                T(metin_anahtari, lang, ag=", ".join(karar["aglar"])),
+                None, T("etik_ozel_evet", lang), lang)
+        else:
+            onay = self._etik_pencere(
+                T("etik_baslik", lang), T("etik_metin", lang),
+                karar["onay_metni"], T("etik_devam", lang), lang)
+        etik_koruma.gunluge_yaz(ETIK_GUNLUGU, arac, metin, karar["sinif"],
+                                "onayladi" if onay else "vazgecti")
+        if not onay:
+            self.append(f"[!] {T('etik_iptal_mesaj', lang)}\n")
+            return False
+        if karar["tur"] == "ozel" and hatirla:
+            liste = list(onayli)
+            liste.extend(a for a in hatirla if a not in liste)
+            self.app.settings["onayli_aglar"] = liste
+            save_settings(self.app.settings)
+        return True
+
+    def _etik_pencere(self, baslik, metin, yazilacak, devam_etiketi, lang):
+        """Onay penceresi. 'yazilacak' verilmisse, devam dugmesi ancak o metin
+        ELLE aynen yazilinca acilir. Varsayilan dugme her zaman 'Vazgec'."""
+        d = Gtk.Dialog(title=baslik, transient_for=self.app, modal=True)
+        d.set_default_size(520, -1)
+        kutu = d.get_content_area()
+        kutu.set_spacing(10)
+        for kenar in ("margin_start", "margin_end", "margin_top", "margin_bottom"):
+            setattr(kutu, kenar, 16)
+        govde = Gtk.Label(label=metin, wrap=True, xalign=0.0)
+        govde.set_max_width_chars(64)
+        kutu.pack_start(govde, False, False, 0)
+        girdi = None
+        if yazilacak:
+            kutu.pack_start(Gtk.Label(label=T("etik_yaz", lang), xalign=0.0), False, False, 0)
+            hedef = Gtk.Label(xalign=0.0)   # secilemez: kopyalayip yapistirmak yerine yazmak istenir
+            hedef.set_markup("<b>%s</b>" % GLib.markup_escape_text(yazilacak))
+            kutu.pack_start(hedef, False, False, 0)
+            girdi = Gtk.Entry()
+            kutu.pack_start(girdi, False, False, 0)
+        d.add_button(T("etik_iptal", lang), Gtk.ResponseType.CANCEL)
+        devam = d.add_button(devam_etiketi, Gtk.ResponseType.OK)
+        d.set_default_response(Gtk.ResponseType.CANCEL)
+        if girdi is not None:
+            devam.set_sensitive(False)
+            girdi.connect("changed", lambda e: devam.set_sensitive(
+                etik_koruma.onay_dogru(yazilacak, e.get_text())))
+        d.show_all()
+        cevap = d.run()
+        d.destroy()
+        return cevap == Gtk.ResponseType.OK
 
     def _worker(self, cmd):
         lang = self.app.lang
+        surec = None
         try:
-            # start_new_session: araci kendi surec grubunda baslatir; boylece
-            # pkexec ile root olarak calisan alt sureci de sinyalle ulasabiliriz
-            self.process = subprocess.Popen(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, bufsize=1, start_new_session=True)
-            for line in self.process.stdout:
-                GLib.idle_add(self.append, line)
-            self.process.wait()
-            GLib.idle_add(self.append, f"\n[{T('finished', lang, code=self.process.returncode)}]\n")
-        except Exception as exc:
-            GLib.idle_add(self.append, f"[!] {exc}\n")
+            # errors="replace": arac ciktisindaki gecersiz UTF-8 (SSID, sunucu afisi) okumayi
+            # durdurmaz (G-07); stdin kapali: arac panelden girdi beklemesin.
+            surec = self.process = subprocess.Popen(
+                cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, errors="replace", bufsize=1, start_new_session=True)
+            for line in surec.stdout:
+                self._kuyruga_ekle(line)
+            surec.wait()
+            self._kuyruga_ekle(f"\n[{T('finished', lang, code=surec.returncode)}]\n")
+        except Exception as exc:  # noqa: BLE001
+            self._kuyruga_ekle(f"[!] {exc}\n")
+            # Okuma yarida kaldiysa arac arka planda, durdurulamaz halde kalmasin (G-07)
+            if surec is not None and surec.poll() is None:
+                self._grubu_sonlandir(surec)
         finally:
-            GLib.idle_add(self._done)
+            if surec is not None:
+                try:
+                    surec.stdout.close()
+                except Exception:  # noqa: BLE001
+                    pass
+                try:
+                    surec.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass   # root sureci: yetkisiz sinyal gonderilemez, beklemeden birakilir
+            GLib.idle_add(self._bitti)
+
+    @staticmethod
+    def _grubu_sonlandir(surec):
+        """Yetkisiz calisan surecin grubuna SIGTERM; root surecinde PermissionError yutulur."""
+        try:
+            os.killpg(os.getpgid(surec.pid), signal.SIGTERM)
+        except OSError:
+            try:
+                surec.terminate()
+            except OSError:
+                pass
+
+    def _kuyruga_ekle(self, metin):
+        """Is parcacigindan cagrilir: satirlari biriktirir, arayuze saniyede ~12 kez toplu
+        yazar. Her satira ayri idle_add saniyede binlerce satirda arayuzu kilitlerdi (G-08)."""
+        with self._kuyruk_kilit:
+            self._kuyruk.append(metin)
+            if len(self._kuyruk) > CIKTI_SATIR_SINIRI:
+                del self._kuyruk[:len(self._kuyruk) - CIKTI_SATIR_SINIRI]
+            if self._bosaltma_bekliyor:
+                return
+            self._bosaltma_bekliyor = True
+        GLib.timeout_add(80, self._kuyrugu_bosalt)
+
+    def _kuyrugu_bosalt(self):
+        with self._kuyruk_kilit:
+            parcalar, self._kuyruk = self._kuyruk, []
+            self._bosaltma_bekliyor = False
+        if parcalar:
+            self.append("".join(parcalar))
+        return False
+
+    def _bitti(self):
+        self._kuyrugu_bosalt()      # son satirlar ve "Bitti" iletisi dugmeler acilmadan yazilir
+        return self._done()
 
     def _done(self):
         self.run_btn.set_sensitive(True)
         self.root_btn.set_sensitive(True)
         self.stop_btn.set_sensitive(False)
-        self.app.set_status(T("ready", self.app.lang))
+        self.app.calisiyor(False, T("ready", self.app.lang))
+        return False
 
-    def stop(self, _b):
+    def stop(self):
         if not (self.process and self.process.poll() is None):
             return
         lang = self.app.lang
@@ -565,93 +1002,119 @@ class ToolPage(Gtk.Box):
             pgid = os.getpgid(self.process.pid)
         except OSError:
             pgid = None
-
-        if getattr(self, "run_as_root", False):
-            # pkexec ile baslatilan araclar root'a aittir; normal kullanici
-            # onlari dogrudan olduremez. kill'i de root ile calistiririz.
-            # Surec grubunun tamamina TERM gonderilir (negatif PGID).
+        if self.run_as_root:
+            # Root sureci yalniz root durdurabilir: ikinci bir parola istenir. kill ve pkexec
+            # sistem dizinlerinden (G-12); cagri arka planda, sonuc donus koduna gore (G-09).
             target = f"-{pgid}" if pgid else str(self.process.pid)
-            try:
-                subprocess.run(["pkexec", "kill", "-TERM", target],
-                               timeout=30)
-            except Exception as exc:
-                self.append(f"[!] {exc}\n")
-        else:
-            try:
-                if pgid:
-                    os.killpg(pgid, signal.SIGTERM)
-                else:
-                    self.process.terminate()
-            except OSError:
+            pkexec = yetkili.sistem_yolu("pkexec")
+            kill = yetkili.sistem_yolu("kill")
+            if pkexec is None or kill is None:
+                self.append(f"[!] {T('not_found', lang, cmd='pkexec' if pkexec is None else 'kill')}\n")
+                return
+            self.stop_btn.set_sensitive(False)
+            threading.Thread(target=self._root_durdur, args=([pkexec, kill, "-TERM", target],),
+                             daemon=True).start()
+            return
+        try:
+            if pgid:
+                os.killpg(pgid, signal.SIGTERM)
+            else:
                 self.process.terminate()
-
+        except OSError:
+            self.process.terminate()
         self.append(f"\n[{T('stopped', lang)}]\n")
 
+    def _root_durdur(self, komut):
+        try:
+            kod = subprocess.run(komut, stdin=subprocess.DEVNULL, capture_output=True,
+                                 timeout=120).returncode
+        except Exception as exc:  # noqa: BLE001
+            GLib.idle_add(self._root_durdu, None, str(exc))
+            return
+        GLib.idle_add(self._root_durdu, kod, None)
+
+    def _root_durdu(self, kod, hata):
+        lang = self.app.lang
+        if kod == 0:
+            self.append(f"\n[{T('stopped', lang)}]\n")
+        elif hata is not None:
+            self.append(f"[!] {hata}\n")
+        elif kod in (126, 127):     # pkexec: parola penceresi kapatildi / yetki alinamadi
+            self.append(f"[!] {T('durdurma_iptal', lang)}\n")
+        else:
+            self.append(f"[!] {T('durdurma_hata', lang, code=kod)}\n")
+        if kod != 0 and self.process is not None and self.process.poll() is None:
+            self.stop_btn.set_sensitive(True)      # arac hala calisiyor: yeniden denenebilir
+        return False
+
     def append(self, text):
-        end = self.output_buffer.get_end_iter()
-        self.output_buffer.insert(end, text)
-        mark = self.output_buffer.create_mark(None, self.output_buffer.get_end_iter(), False)
-        self.output_view.scroll_to_mark(mark, 0, False, 0, 0)
+        buf = self.output_buffer
+        buf.insert(buf.get_end_iter(), text)
+        fazla = buf.get_line_count() - CIKTI_SATIR_SINIRI
+        if fazla > 0:                       # en eski satirlar duser; bellek sinirli kalir (G-08)
+            buf.delete(buf.get_start_iter(), buf.get_iter_at_line(fazla))
+        buf.move_mark(self._son_isaret, buf.get_end_iter())
+        self.output_view.scroll_to_mark(self._son_isaret, 0, False, 0, 0)
         return False
 
 
 class SettingsPage(Gtk.Box):
     def __init__(self, app):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         self.app = app
-        self.set_border_width(20)
-        self.title = Gtk.Label(xalign=0)
-        self.pack_start(self.title, False, False, 0)
-        self.desc = Gtk.Label(xalign=0)
-        self.desc.set_line_wrap(True)
-        self.pack_start(self.desc, False, False, 0)
+
+        gdis, gic = tema.kart()
         grid = Gtk.Grid(column_spacing=16, row_spacing=14)
-        grid.set_margin_top(10)
-        self.pack_start(grid, False, False, 0)
-        self.lang_label = Gtk.Label(xalign=0)
+        self.lang_label = tema.etiket("", "soluk")
         grid.attach(self.lang_label, 0, 0, 1, 1)
-        self.lang_combo = Gtk.ComboBoxText()
-        self.lang_combo.append("tr", "Türkçe")
-        self.lang_combo.append("en", "English")
+        self.lang_combo = tema.AcilirSecim()
+        _dil_secici_doldur(self.lang_combo)
         self.lang_combo.set_active_id(app.lang)
         self.lang_combo.connect("changed", self.on_lang)
         grid.attach(self.lang_combo, 1, 0, 1, 1)
-        self.theme_label = Gtk.Label(xalign=0)
+        self.theme_label = tema.etiket("", "soluk")
         grid.attach(self.theme_label, 0, 1, 1, 1)
-        self.theme_combo = Gtk.ComboBoxText()
-        self.theme_combo.append("dark", "")
-        self.theme_combo.append("light", "")
-        self.theme_combo.set_active_id(app.theme)
-        self.theme_combo.connect("changed", self.on_theme)
-        grid.attach(self.theme_combo, 1, 1, 1, 1)
+        self.theme_sec, _ = tema.secim_grubu(
+            [("dark", T("theme_dark", app.lang)), ("light", T("theme_light", app.lang))],
+            app.theme, self.on_theme)
+        grid.attach(self.theme_sec, 1, 1, 1, 1)
+        gic.pack_start(grid, False, False, 0)
+        self.pack_start(gdis, False, False, 0)
 
-        # --- Firewall section ---
-        sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
-        sep.set_margin_top(10)
-        sep.set_margin_bottom(4)
-        self.pack_start(sep, False, False, 0)
-
-        self.fw_title = Gtk.Label(xalign=0)
-        self.pack_start(self.fw_title, False, False, 0)
-        self.fw_desc = Gtk.Label(xalign=0)
-        self.fw_desc.set_line_wrap(True)
-        self.pack_start(self.fw_desc, False, False, 0)
-
-        fw_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        fw_row.set_margin_top(8)
-        self.pack_start(fw_row, False, False, 0)
-
+        fdis, fic = tema.kart()
+        satir = Gtk.Box(spacing=10)
+        bilgi = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.fw_title = tema.etiket("", "kart-baslik")
+        self.fw_desc = tema.etiket("", "kart-alt", sar=True, genislik=70)
+        bilgi.pack_start(self.fw_title, False, False, 0)
+        bilgi.pack_start(self.fw_desc, False, False, 0)
+        satir.pack_start(bilgi, True, True, 0)
         self.fw_switch = Gtk.Switch()
+        self.fw_switch.set_valign(Gtk.Align.CENTER)
         self.fw_switch.set_sensitive(False)
         self.fw_switch.connect("state-set", self.on_switch)
-        fw_row.pack_start(self.fw_switch, False, False, 0)
+        satir.pack_end(self.fw_switch, False, False, 0)
+        fic.pack_start(satir, False, False, 0)
+        durum_satir = Gtk.Box(spacing=10)
+        self.fw_status_label = tema.etiket("", "soluk")
+        durum_satir.pack_start(self.fw_status_label, True, True, 0)
+        self.fw_refresh_btn = tema.dugme("", None, self.refresh_firewall)
+        durum_satir.pack_end(self.fw_refresh_btn, False, False, 0)
+        fic.pack_start(durum_satir, False, False, 6)
+        self.pack_start(fdis, False, False, 0)
 
-        self.fw_status_label = Gtk.Label(xalign=0)
-        fw_row.pack_start(self.fw_status_label, False, False, 0)
-
-        self.fw_refresh_btn = Gtk.Button()
-        self.fw_refresh_btn.connect("clicked", lambda b: self.refresh_firewall())
-        fw_row.pack_start(self.fw_refresh_btn, False, False, 0)
+        odis, oic = tema.kart()
+        self.onayli_title = tema.etiket("", "kart-baslik")
+        self.onayli_desc = tema.etiket("", "kart-alt", sar=True, genislik=70)
+        oic.pack_start(self.onayli_title, False, False, 0)
+        oic.pack_start(self.onayli_desc, False, False, 0)
+        osatir = Gtk.Box(spacing=10)
+        self.onayli_sayi = tema.etiket("", "soluk")
+        osatir.pack_start(self.onayli_sayi, True, True, 0)
+        self.onayli_btn = tema.dugme("", None, self.onayli_sifirla)
+        osatir.pack_end(self.onayli_btn, False, False, 0)
+        oic.pack_start(osatir, False, False, 6)
+        self.pack_start(odis, False, False, 0)
 
         self._fw_state = None
         self.retranslate()
@@ -664,16 +1127,9 @@ class SettingsPage(Gtk.Box):
         return False
 
     def _check_firewall_worker(self):
-        ufw_path = resolve_binary("ufw") or "/usr/sbin/ufw"
-        try:
-            result = subprocess.run(
-                ["pkexec", ufw_path, "status"],
-                capture_output=True, text=True, timeout=30,
-            )
-            active = "Status: active" in result.stdout
-            GLib.idle_add(self._apply_firewall_state, active, True)
-        except Exception:
-            GLib.idle_add(self._apply_firewall_state, None, False)
+        # Parola istemeden okunur (G-10); okunamazsa "Kapali" degil "bilinmiyor" gosterilir.
+        durum = guvenlik_duvari_durumu(UFW_AYAR)
+        GLib.idle_add(self._apply_firewall_state, durum, durum is not None)
 
     def _apply_firewall_state(self, active, known):
         self._fw_state = active if known else None
@@ -681,8 +1137,8 @@ class SettingsPage(Gtk.Box):
         if known:
             self.fw_switch.set_active(bool(active))
             self.fw_switch.set_sensitive(True)
-            lang = self.app.lang
-            self.fw_status_label.set_text(T("firewall_on" if active else "firewall_off", lang))
+            self.fw_status_label.set_text(
+                T("firewall_on" if active else "firewall_off", self.app.lang))
         else:
             self.fw_switch.set_sensitive(False)
             self.fw_status_label.set_text(T("firewall_unknown", self.app.lang))
@@ -696,219 +1152,198 @@ class SettingsPage(Gtk.Box):
         return True
 
     def _set_firewall_worker(self, enable):
-        ufw_path = resolve_binary("ufw") or "/usr/sbin/ufw"
-        try:
-            action = "enable" if enable else "disable"
-            subprocess.run(["pkexec", ufw_path, action], capture_output=True, text=True, timeout=30)
-        except Exception:
-            pass
+        # Yetki yalnizca kullanici durumu degistirmek isteyince istenir; ufw ve pkexec
+        # sistem dizinlerinden (G-12). Donus kodu yerine gercek durum ufw.conf'tan yeniden
+        # okunur: iptal ya da hata, anahtarin eski konumuna donmesiyle gorunur.
+        ufw_path = yetkili.sistem_yolu("ufw")
+        pkexec = yetkili.sistem_yolu("pkexec")
+        if ufw_path and pkexec:
+            try:
+                subprocess.run([pkexec, ufw_path, "enable" if enable else "disable"],
+                               capture_output=True, text=True, errors="replace", timeout=120)
+            except Exception:  # noqa: BLE001
+                pass  # sonuc asagida durum yeniden okunarak gosterilir
         GLib.idle_add(self.refresh_firewall)
 
     def retranslate(self):
         lang = self.app.lang
-        self.title.set_markup(f"<span size='xx-large' weight='bold'>{T('settings', lang)}</span>")
-        self.desc.set_text(T("settings_desc", lang))
         self.lang_label.set_text(T("language", lang))
         self.theme_label.set_text(T("theme", lang))
-        active = self.theme_combo.get_active_id()
-        self.theme_combo.handler_block_by_func(self.on_theme)
-        self.theme_combo.remove_all()
-        self.theme_combo.append("dark", T("theme_dark", lang))
-        self.theme_combo.append("light", T("theme_light", lang))
-        self.theme_combo.set_active_id(active or self.app.theme)
-        self.theme_combo.handler_unblock_by_func(self.on_theme)
-
-        self.fw_title.set_markup(f"<span size='large' weight='bold'>{T('firewall', lang)}</span>")
+        self.fw_title.set_text(T("firewall", lang))
         self.fw_desc.set_text(T("firewall_desc", lang))
         self.fw_refresh_btn.set_label(T("refresh", lang))
+        self.onayli_title.set_text(T("onayli_baslik", lang))
+        self.onayli_desc.set_text(T("onayli_aciklama", lang))
+        self.onayli_btn.set_label(T("onayli_sifirla", lang))
+        self._onayli_yenile()
         if self._fw_state is not None:
-            self.fw_status_label.set_text(T("firewall_on" if self._fw_state else "firewall_off", lang))
-        elif hasattr(self, "fw_status_label"):
-            pass
+            self.fw_status_label.set_text(
+                T("firewall_on" if self._fw_state else "firewall_off", lang))
+
+    def _onayli_yenile(self):
+        n = len(self.app.settings.get("onayli_aglar", []) or [])
+        self.onayli_sayi.set_text(T("onayli_sayi", self.app.lang, n=n))
+        self.onayli_btn.set_sensitive(n > 0)
+
+    def onayli_sifirla(self, *_):
+        """Hatirlanan 'bu ag benim' onaylarini siler; arac bir sonraki taramada yeniden sorar."""
+        self.app.settings["onayli_aglar"] = []
+        save_settings(self.app.settings)
+        self._onayli_yenile()
 
     def on_lang(self, combo):
         new = combo.get_active_id()
         if new and new != self.app.lang:
             self.app.set_language(new)
 
-    def on_theme(self, combo):
-        new = combo.get_active_id()
-        if new and new != self.app.theme:
-            self.app.set_theme(new)
+    def on_theme(self, secim):
+        if secim != self.app.theme:
+            self.app.set_theme(secim)
 
 
 class PanelApp(Gtk.Window):
-    ACCENT = "#87979B"
-
     def __init__(self):
         super().__init__()
         self.settings = load_settings()
-        self.lang = self.settings["language"]
-        self.theme = self.settings["theme"]
-        self.accent = self.ACCENT
-        self.set_default_size(1000, 660)
-        self.connect("destroy", Gtk.main_quit)
+        # Kayitli dil bilinmiyorsa (elle bozulmus ayar) Ingilizce; cevirisi
+        # henuz etkin olmayan bilinen bir dilde metinler yedekten (en) gelir.
+        self.lang = self.settings["language"] = dil.gecerli(self.settings["language"])
+        self.theme = self.settings["theme"] if self.settings["theme"] in ("dark", "light") else "dark"
+        self.accent = tema.VURGULAR[VURGU]
+        self.aktif = None
 
-        self.css_provider = Gtk.CssProvider()
-        Gtk.StyleContext.add_provider_for_screen(
-            Gdk.Screen.get_default(), self.css_provider,
-            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        tema.uygula(self.theme, VURGU)
+        self.set_default_size(1120, 720)
+        self.set_size_request(900, 600)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        logo = find_logo()
+        if logo:
+            try:
+                self.set_icon_from_file(logo)
+            except GLib.Error:
+                pass
+        self.connect("destroy", self._kapaniyor)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        self.add(root)
+        bolumler = [
+            ("araclar", [(t["name"], TOOL_IKON.get(t["name"], "liste")) for t in TOOLS]),
+            ("sistem", [("__settings__", "ayar")]),
+        ]
+        self.kabuk = tema.Kabuk(logo, bolumler, self.sayfa_secildi, genislik=238)
+        self.add(self.kabuk)
 
-        sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        sidebar.set_size_request(230, -1)
-        sidebar.get_style_context().add_class("sidebar")
-        root.pack_start(sidebar, False, False, 0)
+        self.bar = SweepBar(tema.AKTIF["vurgu"])
+        self.hap = tema.DurumHapi()
+        self.kabuk.ust_sag.pack_start(self.bar, False, False, 0)
+        self.kabuk.ust_sag.pack_start(self.hap, False, False, 0)
 
-        self.header = Gtk.Label(xalign=0)
-        self.header.set_margin_top(16)
-        self.header.set_margin_start(14)
-        self.header.set_margin_bottom(12)
-        sidebar.pack_start(self.header, False, False, 0)
-
-        self.listbox = Gtk.ListBox()
-        self.listbox.get_style_context().add_class("nav-list")
-        self.listbox.connect("row-selected", self.on_selected)
-        nav_scroll = Gtk.ScrolledWindow()
-        nav_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        nav_scroll.add(self.listbox)
-        sidebar.pack_start(nav_scroll, True, True, 0)
-
-        self.status = Gtk.Label(xalign=0)
-        self.status.set_margin_start(12)
-        self.status.set_margin_top(6)
-        self.status.set_margin_bottom(8)
-        self.status.get_style_context().add_class("status-label")
-        sidebar.pack_start(self.status, False, False, 0)
-
-        self.stack = Gtk.Stack()
-        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
-        self.stack.set_transition_duration(120)
-        root.pack_start(self.stack, True, True, 0)
+        alt = Gtk.Box(spacing=8)
+        self.lang_combo = tema.AcilirSecim()
+        _dil_secici_doldur(self.lang_combo)
+        self.lang_combo.set_active_id(self.lang)
+        self.lang_combo.connect("changed", self._dil_degisti)
+        alt.pack_start(self.lang_combo, True, True, 0)
+        self.theme_btn = tema.dugme("", None, self._tema_degistir)
+        alt.pack_start(self.theme_btn, False, False, 0)
+        self.kabuk.yan_alt.pack_start(alt, False, False, 0)
 
         self.pages = {}
         for tool in TOOLS:
-            page = ToolPage(tool, self)
-            self.stack.add_named(page, tool["name"])
-            self.pages[tool["name"]] = page
-
+            self.pages[tool["name"]] = ToolPage(tool, self)
         self.settings_page = SettingsPage(self)
-        self.stack.add_named(self.settings_page, "__settings__")
+        self.pages["__settings__"] = self.settings_page
 
-        self._build_nav()
-        self.apply_theme()
         self.retranslate()
+        self.show_all()
+        self.bar.hide()
+        self.kabuk.sec(TOOLS[0]["name"])
 
-        first = self.listbox.get_row_at_index(0)
-        if first:
-            self.listbox.select_row(first)
-
-    def _build_nav(self):
-        for tool in TOOLS:
-            row = Gtk.ListBoxRow()
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-            box.set_border_width(9)
-            name = Gtk.Label(xalign=0)
-            name.set_markup(f"<b>{tool['name']}</b>")
-            tag = Gtk.Label(xalign=0)
-            tag.get_style_context().add_class("nav-sub")
-            box.pack_start(name, False, False, 0)
-            box.pack_start(tag, False, False, 0)
-            row.add(box)
-            row.kind = "tool"
-            row.tool = tool
-            row.tag_label = tag
-            self.listbox.add(row)
-
-        sep_row = Gtk.ListBoxRow()
-        sep_row.set_selectable(False)
-        sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
-        sep.set_margin_top(4)
-        sep.set_margin_bottom(4)
-        sep_row.add(sep)
-        self.listbox.add(sep_row)
-
-        settings_row = Gtk.ListBoxRow()
-        sbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        sbox.set_border_width(9)
-        self.settings_nav_label = Gtk.Label(xalign=0)
-        sbox.pack_start(self.settings_nav_label, False, False, 0)
-        settings_row.add(sbox)
-        settings_row.kind = "settings"
-        self.listbox.add(settings_row)
-
-    def on_selected(self, _lb, row):
-        if row is None or not hasattr(row, "kind"):
+    def sayfa_secildi(self, key):
+        self.aktif = key
+        sayfa = self.pages.get(key)
+        if sayfa is None:
             return
-        if row.kind == "tool":
-            self.stack.set_visible_child_name(row.tool["name"])
-        elif row.kind == "settings":
-            self.stack.set_visible_child_name("__settings__")
+        if key == "__settings__":
+            self.kabuk.baslik_ayarla(T("settings", self.lang), T("settings_desc", self.lang))
+        else:
+            self.kabuk.baslik_ayarla(sayfa.tool["name"], sayfa.tool["tagline"][self.lang])
+        self.kabuk.icerik(sayfa)
 
-    def set_status(self, text):
-        self.status.set_text(text)
+    def _kapaniyor(self, *_):
+        # Pencere kapaninca yetkisiz calisan araclar da durur (G-11); ayri oturumda
+        # basladiklari icin aksi halde tarama trafigi arka planda surerdi. Root
+        # sureclerine yetkisiz sinyal gonderilemez; onlar icin bkz. G-09 notu.
+        for sayfa in getattr(self, "pages", {}).values():
+            surec = getattr(sayfa, "process", None)
+            if surec is not None and surec.poll() is None and not sayfa.run_as_root:
+                sayfa._grubu_sonlandir(surec)
+        Gtk.main_quit()
+
+    def calisiyor(self, aktif, metin):
+        # Calisan arac sayaci: ilk biten arac, digeri surerken "Hazir" demesin (G-14)
+        self._calisan = max(0, getattr(self, "_calisan", 0) + (1 if aktif else -1))
+        if aktif:
+            self.bar.show()
+            if not getattr(self, "_bar_id", 0):
+                self._bar_step = 0
+                self._bar_id = GLib.timeout_add(45, self._bar_adim)
+            self.hap.ayarla(metin, "uyari")
+        elif self._calisan == 0:
+            self.bar.hide()
+            if getattr(self, "_bar_id", 0):
+                GLib.source_remove(self._bar_id)
+                self._bar_id = 0
+            self.hap.ayarla(metin, "kapali")
+
+    def _bar_adim(self):
+        self._bar_step += 1
+        self.bar.adim(self._bar_step)
+        return True
 
     def set_language(self, lang):
-        self.lang = lang
-        self.settings["language"] = lang
+        self.lang = self.settings["language"] = lang
         save_settings(self.settings)
+        if self.lang_combo.get_active_id() != lang:
+            self.lang_combo.set_active_id(lang)
         self.retranslate()
+        if self.aktif:
+            self.sayfa_secildi(self.aktif)
 
     def set_theme(self, theme):
-        self.theme = theme
-        self.settings["theme"] = theme
+        self.theme = self.settings["theme"] = theme
         save_settings(self.settings)
-        self.apply_theme()
+        tema.uygula(self.theme, VURGU)
+        self.retranslate()
+        if self.aktif:
+            self.sayfa_secildi(self.aktif)
+        self.queue_draw()
+
+    def _dil_degisti(self, combo):
+        new = combo.get_active_id()
+        if new and new != self.lang:
+            self.set_language(new)
+
+    def _tema_degistir(self):
+        self.set_theme("light" if self.theme == "dark" else "dark")
 
     def retranslate(self):
         self.set_title(T("app_title", self.lang))
-        self.header.set_markup(f"<span size='large' weight='bold'>{T('sidebar_title', self.lang)}</span>")
-        self.status.set_text(T("ready", self.lang))
-        for row in self.listbox.get_children():
-            if getattr(row, "kind", None) == "tool":
-                row.tag_label.set_text(row.tool["tagline"][self.lang])
-            elif getattr(row, "kind", None) == "settings":
-                self.settings_nav_label.set_markup(f"<b>⚙  {T('settings', self.lang)}</b>")
+        self.kabuk.marka_ayarla("CarotOS", dil.metin({"tr": "Güvenlik paneli", "en": "Security panel"}, self.lang))
+        self.kabuk.bolum_metni("araclar", dil.metin({"tr": "Araçlar", "en": "Tools"}, self.lang))
+        self.kabuk.bolum_metni("sistem", dil.metin({"tr": "Sistem", "en": "System"}, self.lang))
+        for tool in TOOLS:
+            self.kabuk.menu_metni(tool["name"], tool["name"])
+        self.kabuk.menu_metni("__settings__", T("settings", self.lang))
+        koyu = self.theme == "dark"
+        self.theme_btn.set_label("☀" if koyu else "☾")
+        self.hap.ayarla(T("ready", self.lang), "kapali")
         for page in self.pages.values():
             page.retranslate()
-        self.settings_page.retranslate()
 
-    def apply_theme(self):
-        if self.theme == "dark":
-            bg = "#1f2325"; sidebar = "#2b2f31"; fg = "#e6e6e6"
-            sub = "#9aa4a8"; field = "#2b2f31"; info_bg = "#262b2d"
-        else:
-            bg = "#f4f5f6"; sidebar = "#e4e7e9"; fg = "#1f2325"
-            sub = "#5c666a"; field = "#ffffff"; info_bg = "#eceef0"
 
-        Gtk.Settings.get_default().set_property(
-            "gtk-application-prefer-dark-theme", self.theme == "dark")
-
-        css = f"""
-        window {{ background-color: {bg}; color: {fg}; }}
-        .sidebar {{ background-color: {sidebar}; }}
-        .sidebar label {{ color: {fg}; }}
-        .nav-sub {{ color: {sub}; font-size: 90%; }}
-        .status-label {{ color: {sub}; font-size: 90%; }}
-        .nav-list row:selected {{ background-color: {self.ACCENT}; }}
-        .nav-list row:selected label {{ color: #ffffff; }}
-        .info-frame {{ background-color: {info_bg}; border-radius: 6px; }}
-        .info-frame label {{ color: {fg}; }}
-        .hint-label {{ color: #c9a227; font-size: 92%; }}
-        .preview-label {{ color: {sub}; font-size: 90%; }}
-        textview {{ background-color: {field}; color: {fg}; }}
-        textview text {{ background-color: {field}; color: {fg}; }}
-        entry {{ background-color: {field}; color: {fg}; }}
-        label {{ color: {fg}; }}
-        """
-        self.css_provider.load_from_data(css.encode())
+def main():
+    PanelApp()
+    Gtk.main()
 
 
 if __name__ == "__main__":
-    app = PanelApp()
-    app.show_all()
-    for page in app.pages.values():
-        page.retranslate()
-    Gtk.main()
+    main()

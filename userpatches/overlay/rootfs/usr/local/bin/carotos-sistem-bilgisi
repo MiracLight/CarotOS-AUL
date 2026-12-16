@@ -1,0 +1,11 @@
+#!/bin/sh
+# CarotOS-AUL: menudeki "Sistem Bilgisi" -> terminalde fastfetch ve bellek ozeti.
+if [ -z "${CAROTOS_SB_TERM:-}" ] && [ ! -t 1 ]; then
+	CAROTOS_SB_TERM=1 exec x-terminal-emulator -e "$0"
+fi
+fastfetch
+echo
+echo "Bellek (free -m):"
+free -m
+printf '\nKapatmak icin Enter tusuna basin...'
+read -r _

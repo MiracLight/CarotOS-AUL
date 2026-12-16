@@ -1,0 +1,53 @@
+#!/bin/sh
+# carotos-kompozitor: picom'u ekran cizim moduna uygun arka uctla baslatir/durdurur.
+#   carotos-kompozitor [baslat]  -> Xorg glamor gercek GPU'da calisiyorsa picom glx (GPU), degilse xrender
+#   carotos-kompozitor durdur
+#   carotos-kompozitor durum
+# Kullanici kompozitoru kapattiysa (~/.config/carotos/kompozitor-kapali) "baslat" hicbir sey yapmaz.
+# picom buyuk cekirdeklerde (Cortex-A76, cpu4-7) calistirilir: kucuk cekirdeklerde ekran gecikir.
+BAYRAK="${XDG_CONFIG_HOME:-$HOME/.config}/carotos/kompozitor-kapali"
+XLOG="$HOME/.local/share/xorg/Xorg.0.log"
+
+calisiyor() { pgrep -u "$(id -u)" -x picom >/dev/null 2>&1; }
+
+buyuk() {
+	if command -v taskset >/dev/null 2>&1 && [ -e /sys/devices/system/cpu/cpu7 ]; then
+		taskset -c 4-7 "$@"
+	else
+		"$@"
+	fi
+}
+
+gpu_hazir() {
+	# Bu oturumun Xorg'u glamor'u bir donanim cizicisinde acti mi? (yazilim GL GPU sayilmaz)
+	s=$(grep -s "glamor X acceleration enabled on" "$XLOG" | tail -1)
+	[ -n "$s" ] || return 1
+	! printf '%s' "$s" | grep -qiE "llvmpipe|softpipe|swrast"
+}
+
+case "${1:-baslat}" in
+	baslat)
+		[ -e "$BAYRAK" ] && exit 0
+		command -v picom >/dev/null 2>&1 || exit 0
+		calisiyor && exit 0
+		if gpu_hazir; then
+			buyuk picom --config /etc/xdg/picom/carotos-gpu.conf -b >/dev/null 2>&1
+			sleep 1
+			calisiyor && exit 0
+		fi
+		# Yeni kapatilmis bir picom ekran secimini birakmamis olabilir: birkac kez dene.
+		for _ in 1 2 3; do
+			buyuk picom --config /etc/xdg/picom/carotos.conf -b >/dev/null 2>&1
+			sleep 1
+			calisiyor && break
+		done
+		;;
+	durdur)
+		pkill -u "$(id -u)" -x picom 2>/dev/null
+		;;
+	durum)
+		if calisiyor; then pgrep -a -u "$(id -u)" -x picom; else echo "kompozitor calismiyor"; fi
+		;;
+	*) echo "Kullanim: carotos-kompozitor [baslat|durdur|durum]" >&2; exit 2 ;;
+esac
+exit 0

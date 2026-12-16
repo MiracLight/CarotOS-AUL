@@ -1,19 +1,64 @@
 #!/bin/sh
 # CarotOS-AUL: IceWM oturum baslangic betigi (icewm-session calistirir).
 # Felsefe: bos masaustunde yalnizca gerekenler calisir, gerisi istek uzerine baslar.
-#  - dunst (bildirim): burada BASLATILMAZ; ilk bildirimde D-Bus kendiliginden baslatir.
+#  - dunst (bildirim): asagidaki SISTEM bolumunde baslatilir ya da ilk bildirimde D-Bus baslatir.
 #  - lxpolkit (yetki ajani): burada BASLATILMAZ; /usr/local/bin/pkexec ilk ihtiyacta baslatir.
 #  - USB izleme: oturumla birlikte calisir.
 
 # Ekran bilgisini D-Bus/systemd kullanici yoneticisine ver (istek uzerine baslayan dunst DISPLAY'i bulsun).
 dbus-update-activation-environment --systemd DISPLAY XAUTHORITY >/dev/null 2>&1
 
-if [ -x /opt/carotos/usb/carotos-usb-check.py ]; then
-	/opt/carotos/usb/carotos-usb-check.py --monitor >/dev/null 2>&1 &
+# ---- SISTEM BOLUMU (ayrica yapilacak): masaustu cizici ve bildirim ----------
+# Masaustu: duvar kagidi, ~/Masaustu dosyalari, cop kutusu, takili USB'ler.
+# Kisisellestir > "Masaustu" kapatilirsa bu bayrak olusur (~25 MB RAM tasarrufu); arka plani icewmbg cizer.
+if [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/carotos/masaustu-kapali" ]; then
+	pcmanfm --desktop --profile default &
+fi
+# dunst ayrica baslatilmaz: ilk bildirimde D-Bus kendisi baslatir (RAM tasarrufu).
+# ---- /SISTEM BOLUMU ---------------------------------------------------------
+
+# Ekranin aciliyeti: X sunucusu ve pencere yoneticisi buyuk cekirdeklerde (Cortex-A76, cpu4-7) calisir.
+# Zamanlayici bunlari 408 MHz'deki kucuk cekirdeklere koyunca surukleme/menu gecikiyordu.
+# Uygulamalar butun cekirdekleri kullanmaya devam eder (yalniz bu surecler sabitlenir).
+if command -v taskset >/dev/null 2>&1 && [ -e /sys/devices/system/cpu/cpu7 ]; then
+	for p in $(pgrep -u "$(id -u)" -x Xorg) $(pgrep -u "$(id -u)" -x icewm) $(pgrep -u "$(id -u)" -x icewmbg); do
+		taskset -a -p -c 4-7 "$p" >/dev/null 2>&1
+	done
+fi
+
+# Kompozitor (picom): pencere surukleme kasmasini ve izleri giderir. GPU modunda glx, degilse xrender
+# (carotos-kompozitor secer). Kapatmak: Kisisellestir > Performans ya da ~/.config/carotos/kompozitor-kapali.
+if [ -x /usr/local/bin/carotos-kompozitor ]; then
+	/usr/local/bin/carotos-kompozitor baslat
+fi
+
+# Panel tepsisi: ag (nm-applet), ses ve Bluetooth (ikisi tek surec: carotos-tepsi).
+# Hangisinin calisacagini ~/.config/carotos/panel.conf belirler (Panel Ayarlari > Tepsi simgeleri);
+# varsayilan: hepsi acik (Bluetooth simgesi yalniz bagdastirici takiliyken gorunur).
+# Yardimci yoksa eski davranis: yalniz nm-applet.
+if [ -x /usr/local/bin/carotos-panel-tepsi ]; then
+	/usr/local/bin/carotos-panel-tepsi >/dev/null 2>&1
+elif command -v nm-applet >/dev/null 2>&1; then
+	nm-applet >/dev/null 2>&1 &
+fi
+
+# USB izleme: ~1 MB'lik kabuk dongusu; tarama/bildirim yalnizca USB takilinca calisir.
+if [ -x /usr/local/bin/carotos-usb-izle ]; then
+	/usr/local/bin/carotos-usb-izle >/dev/null 2>&1 &
+fi
+
+# Masaustu widget'lari: yalnizca kullanici en az bir widget eklediyse calisir (yoksa 0 MB).
+if [ -s "${XDG_CONFIG_HOME:-$HOME/.config}/carotos/widgetlar.json" ] && grep -q '"tur"' "${XDG_CONFIG_HOME:-$HOME/.config}/carotos/widgetlar.json"; then
+	/opt/carotos/widget/carotos-widget.py >/dev/null 2>&1 &
 fi
 
 # Karsilama Sihirbazi: ilk oturumlarda acilir; "Bitir" ya da "bir daha gosterme" ile kapanir.
-# Menuden (CarotOS > Welcome Wizard) her zaman elle acilabilir.
+# Menuden (CarotOS Uygulamaları > Karşılama Sihirbazı) her zaman elle acilabilir.
+# flock: oturum betigi iki kez calissa bile (IceWM yeniden baslatma) sihirbaz tek pencere acar.
 if [ -x /opt/carotos/welcome/carotos-welcome.py ]; then
-	/opt/carotos/welcome/carotos-welcome.py --autostart >/dev/null 2>&1 &
+	if command -v flock >/dev/null 2>&1; then
+		flock -n "${XDG_RUNTIME_DIR:-/tmp}/carotos-welcome-$(id -u).lock" /opt/carotos/welcome/carotos-welcome.py --autostart >/dev/null 2>&1 &
+	else
+		/opt/carotos/welcome/carotos-welcome.py --autostart >/dev/null 2>&1 &
+	fi
 fi

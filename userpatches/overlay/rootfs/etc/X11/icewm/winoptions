@@ -1,0 +1,27 @@
+# CarotOS-AUL IceWM pencere secenekleri (/etc/X11/icewm/winoptions)
+# Bicim: SINIF.SECENEK: DEGER   (sinif adi: icesh -a getClass)
+# Degisiklikten sonra: icesh winoptions
+#
+# Masaustu cizicisi (pcmanfm --desktop) _NET_WM_WINDOW_TYPE_DESKTOP bildirir;
+# IceWM bunu otomatik olarak gorev cubugu disinda ve en altta tutar, ayri kural gerekmez.
+#
+# Ornekler (kapali):
+# Xmessage.allWorkspaces: 1
+
+# CarotOS masaustu widget'lari (/opt/carotos/widget). Eslesme PENCERE ROLU ile yapilir:
+# widget kartlari WM_WINDOW_ROLE="carotos-widget-kart" tasir; IceWM 3.7 rolu sinif yerine kabul eder.
+# (Eski "Carotos-widget.kart.*" bicimi IceWM'de hic eslesmiyordu: kartlar gorev cubugunda yanip sonuyordu.)
+# Ozellestir penceresi ve sorular rol tasimaz, normal pencere gibi davranir.
+# Uygulamalarin altinda, masaustu simgelerinin ustunde; gorev cubugunda / Alt+Tab'da gorunmez.
+carotos-widget-kart.layer: Below
+carotos-widget-kart.allWorkspaces: 1
+carotos-widget-kart.ignoreTaskBar: 1
+carotos-widget-kart.ignoreWinList: 1
+carotos-widget-kart.ignoreQuickSwitch: 1
+carotos-widget-kart.ignorePagerPreview: 1
+carotos-widget-kart.dTitleBar: 0
+carotos-widget-kart.dBorder: 0
+carotos-widget-kart.doNotFocus: 1
+carotos-widget-kart.noFocusOnMap: 1
+carotos-widget-kart.noFocusOnAppRaise: 1
+carotos-widget-kart.ignoreUrgentHint: 1

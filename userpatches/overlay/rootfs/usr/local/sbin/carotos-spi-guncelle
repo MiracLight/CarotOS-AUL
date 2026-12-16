@@ -1,0 +1,120 @@
+#!/bin/bash
+# carotos-spi-guncelle: Orange Pi 5 SPI NOR'daki U-Boot'u imajdaki surumle gunceller.
+#
+# Imajdaki U-Boot (linux-u-boot-orangepi5-current) CarotOS yamasini icerir:
+# harici USB hub arkasindaki diskler icin daha uzun bekleme. Kart U-Boot'u
+# USB bellekten degil SPI NOR'dan okudugu icin bu yamanin etkili olmasi icin
+# SPI'ya yazilmasi gerekir.
+#
+# Kullanim:
+#   sudo carotos-spi-guncelle            yedek al, onay iste, yaz, dogrula
+#   sudo carotos-spi-guncelle --durum    yalnizca karsilastir, hicbir sey yazma
+#   sudo carotos-spi-guncelle --geri DOSYA   bir yedegi SPI'ya geri yaz
+#
+# Guvenlik: once tum SPI icerigi yedeklenir ve yedek boyutu dogrulanir.
+# Yazmadan sonra SPI'dan geri okunup dosyayla bayt bayt karsilastirilir.
+# Bir sey ters giderse kart acilmayabilir; o zaman maskrom + RKDevTool ile
+# yedek dosyasi (ya da OKU-BENI'deki orijinal dosya) adres 0x0'a yazilir.
+set -u
+
+KAYNAK=/usr/lib/linux-u-boot-current-orangepi5/u-boot-rockchip-spi.bin
+MTD=/dev/mtd0
+YEDEK_DIZIN=/var/backups/carotos-spi
+IMZA="CarotOS: harici USB hub"
+
+hata() { echo "HATA: $*" >&2; exit 1; }
+bilgi() { echo ">> $*"; }
+
+[ "$(id -u)" -eq 0 ] || hata "root gerekli. Su sekilde calistir: sudo carotos-spi-guncelle"
+
+kip=yaz
+geri_dosya=""
+case "${1:-}" in
+	"") ;;
+	--durum) kip=durum ;;
+	--geri) kip=geri; geri_dosya="${2:-}"; [ -f "$geri_dosya" ] || hata "yedek dosyasi bulunamadi: ${geri_dosya:-<bos>}" ;;
+	-h|--help) sed -n 2,19p "$0"; exit 0 ;;
+	*) hata "bilinmeyen secenek: $1 (yardim: --help)" ;;
+esac
+
+grep -q "rk3588" /proc/device-tree/compatible 2>/dev/null || hata "bu kart RK3588 degil, arac yalnizca Orange Pi 5 icin"
+command -v flashcp >/dev/null || hata "flashcp yok (mtd-utils paketi)"
+
+# SPI denetleyicisi modul olarak gelir; aygit yoksa yukle ve bekle.
+if [ ! -c "$MTD" ]; then
+	modprobe spi-rockchip-sfc 2>/dev/null || true
+	for _ in 1 2 3 4 5 6 7 8 9 10; do [ -c "$MTD" ] && break; sleep 0.5; done
+fi
+[ -c "$MTD" ] || hata "$MTD yok: SPI NOR gorunmuyor (dmesg | grep -i sfc)"
+
+mtd_ad=$(cat /sys/class/mtd/mtd0/name 2>/dev/null)
+mtd_boyut=$(cat /sys/class/mtd/mtd0/size 2>/dev/null)
+[ -n "$mtd_boyut" ] && [ "$mtd_boyut" -gt 0 ] || hata "SPI boyutu okunamadi"
+bilgi "SPI: $MTD ($mtd_ad), $((mtd_boyut / 1024)) KB"
+
+if [ "$kip" = geri ]; then
+	yaz_dosya="$geri_dosya"
+else
+	[ -f "$KAYNAK" ] || hata "imajda U-Boot dosyasi yok: $KAYNAK"
+	yaz_dosya="$KAYNAK"
+fi
+dosya_boyut=$(stat -c %s "$yaz_dosya")
+[ "$dosya_boyut" -gt 0 ] && [ "$dosya_boyut" -le "$mtd_boyut" ] || hata "dosya boyutu ($dosya_boyut) SPI'ya uymuyor ($mtd_boyut)"
+
+if [ "$kip" != geri ]; then
+	grep -qa "$IMZA" "$yaz_dosya" || hata "imajdaki U-Boot CarotOS hub yamasini icermiyor; yazilmadi"
+fi
+
+# SPI'nin su anki icerigi yazilacak dosyayla ayni mi?
+ayni=0
+if cmp -s -n "$dosya_boyut" "$yaz_dosya" "$MTD"; then ayni=1; fi
+spi_yamali=0
+head -c "$mtd_boyut" "$MTD" | grep -qa "$IMZA" && spi_yamali=1
+
+if [ "$kip" = durum ]; then
+	[ "$ayni" = 1 ] && bilgi "SPI imajdaki U-Boot ile AYNI (guncel)." || bilgi "SPI imajdaki U-Boot'tan FARKLI."
+	[ "$spi_yamali" = 1 ] && bilgi "SPI'daki U-Boot hub yamasini iceriyor." || bilgi "SPI'daki U-Boot hub yamasini icermiyor."
+	exit 0
+fi
+
+if [ "$ayni" = 1 ]; then
+	bilgi "SPI zaten bu U-Boot'u iceriyor, yazmaya gerek yok."
+	exit 0
+fi
+
+# Yedek
+mkdir -p "$YEDEK_DIZIN" || hata "$YEDEK_DIZIN olusturulamadi"
+yedek="$YEDEK_DIZIN/spi-yedek-$(date +%Y%m%d-%H%M%S).bin"
+bilgi "Yedek aliniyor: $yedek"
+dd if="$MTD" of="$yedek" bs=64k status=none || hata "yedek okunamadi"
+[ "$(stat -c %s "$yedek")" = "$mtd_boyut" ] || hata "yedek boyutu yanlis, yazma iptal"
+sync
+# Kullanicinin ev dizinine de kopya (PC'ye tasimak kolay olsun)
+kul="${SUDO_USER:-}"
+if [ -n "$kul" ] && [ "$kul" != root ]; then
+	ev=$(getent passwd "$kul" | cut -d: -f6)
+	if [ -d "$ev" ]; then
+		cp "$yedek" "$ev/" && chown "$kul:" "$ev/$(basename "$yedek")" && bilgi "Yedek kopyasi: $ev/$(basename "$yedek")"
+	fi
+fi
+
+echo
+echo "Yazilacak: $yaz_dosya ($dosya_boyut bayt) -> $MTD"
+echo "Yazma yaklasik 1-2 dakika surer. Bu sirada karti KAPATMA, fisi CEKME."
+if [ ! -t 0 ]; then hata "onay icin terminalden calistir"; fi
+read -r -p "Devam etmek icin buyuk harflerle EVET yaz: " cevap
+[ "$cevap" = "EVET" ] || { echo "Iptal edildi, hicbir sey yazilmadi."; exit 1; }
+
+bilgi "Yaziliyor..."
+flashcp -v -p "$yaz_dosya" "$MTD" || hata "flashcp basarisiz. KARTI KAPATMA, once tekrar dene: sudo carotos-spi-guncelle --geri $yedek"
+sync
+
+bilgi "Dogrulaniyor (SPI geri okunuyor)..."
+if cmp -s -n "$dosya_boyut" "$yaz_dosya" "$MTD"; then
+	echo
+	echo "TAMAM: U-Boot SPI'ya yazildi ve dogrulandi."
+	echo "Yedek: $yedek"
+	echo "Simdi karti kapat (sudo poweroff), bellegi hub'a takip ac."
+else
+	hata "dogrulama basarisiz. KARTI KAPATMA, tekrar dene: sudo carotos-spi-guncelle --geri $yedek"
+fi

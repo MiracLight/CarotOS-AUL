@@ -1,6 +1,7 @@
 # CarotOS-AUL IceWM tema geçersiz kılmaları (/etc/X11/icewm/prefoverride)
-# CrystalBlue teması duvar kağıdını desktop-base paketinden alır; bu paket imajda yok.
-# Bu dosya temanın DesktopBackgroundImage ayarını ezer.
-DesktopBackgroundImage="/usr/share/carotos-aul/wallpaper/carotos-aul-1920x1080.jpg"
-# Duvar kagidi (1920x1080) her ekran cozunurlugune sigsin; kirpilip ortasi kayarak gorunmesin.
-DesktopBackgroundScaled=1
+# Duvar kağıdını pcmanfm --desktop çizer; icewmbg ayrıca 1920x1080 JPEG tutmasın diye
+# (RAM) burada yalnızca yedek renk var. icewmbg ile duvar kağıdı istenirse alttaki
+# iki satırı açın (pcmanfm masaüstü kapalıyken):
+#DesktopBackgroundImage="/usr/share/carotos-aul/wallpaper/carotos-aul-1920x1080.jpg"
+#DesktopBackgroundScaled=1
+DesktopBackgroundColor="rgb:00/12/39"

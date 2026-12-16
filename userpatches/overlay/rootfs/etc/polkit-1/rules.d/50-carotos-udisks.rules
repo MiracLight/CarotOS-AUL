@@ -1,0 +1,17 @@
+// CarotOS-AUL: yerel ve etkin oturumdaki plugdev/sudo uyeleri USB bellek gibi takilabilir
+// aygitlari parolasiz baglayip cikarabilir (PCManFM kenar cubugu, masaustu simgeleri).
+// Bilerek DAHIL DEGIL: filesystem-mount-system (dahili/sistem diskleri) parola ister.
+// polkitd bu dosyayi ES5 olarak calistirir: var/function kullanilir, ok-fonksiyon yok.
+polkit.addRule(function(action, subject) {
+    var izinli = {
+        "org.freedesktop.udisks2.filesystem-mount": true,
+        "org.freedesktop.udisks2.filesystem-unmount-others": true,
+        "org.freedesktop.udisks2.eject-media": true,
+        "org.freedesktop.udisks2.power-off-drive": true
+    };
+    if (izinli[action.id] === true &&
+        subject.local && subject.active &&
+        (subject.isInGroup("plugdev") || subject.isInGroup("sudo"))) {
+        return polkit.Result.YES;
+    }
+});

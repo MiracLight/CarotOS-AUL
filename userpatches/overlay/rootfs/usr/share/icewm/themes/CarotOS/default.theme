@@ -1,0 +1,155 @@
+# CarotOS tema: "Havuc Gece" - duz (flat), lacivert/mavi, turuncu vurgu.
+# Piksel haritalari ./*.png ve ./taskbar/*.png (uretici: userpatches/tema-kaynak/CarotOS/uret.py + logo_bas.py).
+# Yalnizca IceWM 3.7.4 tema anahtarlari kullanilir (icewm --postpreferences ile dogrulanabilir).
+ThemeDescription="CarotOS Havuc Gece"
+ThemeAuthor="CarotOS"
+
+Look="flat"
+Gradients=""
+
+# ---- Pencere cercevesi ve baslik ---------------------------------------
+BorderSizeX=3
+BorderSizeY=3
+DlgBorderSizeX=3
+DlgBorderSizeY=3
+CornerSizeX=20
+CornerSizeY=20
+TitleBarHeight=30
+TitleBarJustify=0
+TitleBarCentered=0
+TitleBarHorzOffset=8
+TitleBarVertOffset=-1
+TitleButtonsLeft=""
+TitleButtonsRight="xmi"
+TitleButtonsSupported="xmi"
+RolloverButtonsSupported=1
+ScrollBarX=14
+ScrollBarY=14
+
+# ---- Simge boyutlari (gorev cubugu yuksekligini belirler) --------------
+SmallIconSize=24
+MenuIconSize=24
+LargeIconSize=48
+HugeIconSize=64
+TrayIconMaxWidth=20
+TrayIconMaxHeight=20
+TrayDrawBevel=0
+
+# ---- Gorev cubugu ------------------------------------------------------
+# Cubuk yuksekligi 44 px = start.png yuksekligi (39) + 5. Dugmeler cubugun 1. satirindan baslar;
+# taskbutton*/toolbuttonbg/workspacebuttonbg bu yuzden 43 px (taskbarbg'nin 1..43. satirlari).
+# Ayrinti ve uretici: userpatches/tema-kaynak/CarotOS/panel_uret.py
+TaskbuttonIconOffset=6
+TaskBarClockLeds=0
+TaskBarGraphHeight=24
+
+# ---- Renkler: lacivert #001239, mavi #5196d6, havuc #f5a35c ------------
+ColorActiveTitleBar="rgb:00/12/39"
+ColorNormalTitleBar="rgb:0D/1B/3C"
+ColorActiveTitleBarText="rgb:FF/FF/FF"
+ColorNormalTitleBarText="rgb:7F/93/BB"
+ColorActiveTitleBarShadow=""
+ColorNormalTitleBarShadow=""
+ColorNormalTitleButton="rgb:0D/1B/3C"
+ColorNormalTitleButtonText="rgb:5F/75/9F"
+ColorActiveBorder="rgb:51/96/D6"
+ColorNormalBorder="rgb:1D/2F/5C"
+
+ColorDefaultTaskBar="rgb:08/14/30"
+ColorNormalTaskBarApp="rgb:08/14/30"
+ColorNormalTaskBarAppText="rgb:A9/BB/DE"
+ColorActiveTaskBarApp="rgb:16/32/6C"
+ColorActiveTaskBarAppText="rgb:FF/FF/FF"
+ColorMinimizedTaskBarApp="rgb:08/14/30"
+ColorMinimizedTaskBarAppText="rgb:5E/74/A2"
+ColorInvisibleTaskBarApp="rgb:08/14/30"
+ColorInvisibleTaskBarAppText="rgb:6D/84/B0"
+ColorNormalButton="rgb:00/0C/2B"
+ColorNormalButtonText="rgb:EA/F1/FB"
+ColorActiveButton="rgb:14/33/6F"
+ColorActiveButtonText="rgb:FF/FF/FF"
+ColorToolButton="rgb:08/14/30"
+ColorToolButtonText="rgb:EA/F1/FB"
+ColorNormalWorkspaceButton="rgb:00/0C/2B"
+ColorNormalWorkspaceButtonText="rgb:B6/C6/E4"
+ColorActiveWorkspaceButton="rgb:0F/2A/5F"
+ColorActiveWorkspaceButtonText="rgb:FF/FF/FF"
+ColorClock="rgb:08/14/30"
+ColorClockText="rgb:E8/EF/FC"
+# Panel izleyicileri (Kisisellestir > Gorev cubugu ile acilir): zemin cubuk tonunda, mavi/turuncu
+ColorCPUStatusIdle="rgb:0A/17/35"
+ColorCPUStatusUser="rgb:51/96/D6"
+ColorCPUStatusSystem="rgb:F5/A3/5C"
+ColorCPUStatusNice="rgb:2E/5E/A8"
+ColorCPUStatusIoWait="rgb:7F/93/BB"
+ColorCPUStatusInterrupts="rgb:E0/6C/75"
+ColorCPUStatusSoftIrq="rgb:C0/4E/5A"
+ColorCPUStatusSteal="rgb:5F/75/9F"
+ColorCPUStatusTemp="rgb:EA/F1/FB"
+ColorMEMStatusUser="rgb:51/96/D6"
+ColorMEMStatusBuffers="rgb:2E/5E/A8"
+ColorMEMStatusCached="rgb:1B/3A/6E"
+ColorMEMStatusFree="rgb:0A/17/35"
+ColorNetSend="rgb:F5/A3/5C"
+ColorNetReceive="rgb:51/96/D6"
+ColorNetIdle="rgb:0A/17/35"
+ColorApm="rgb:08/14/30"
+ColorApmText="rgb:E8/EF/FC"
+ColorApmBattery="rgb:F5/A3/5C"
+ColorApmLine="rgb:51/96/D6"
+ColorApmGraphBg="rgb:0A/17/35"
+
+ColorNormalMenu="rgb:00/12/39"
+ColorNormalMenuItemText="rgb:E6/EE/FB"
+ColorActiveMenuItem="rgb:51/96/D6"
+ColorActiveMenuItemText="rgb:00/12/39"
+ColorDisabledMenuItemText="rgb:5F/75/9F"
+ColorDisabledMenuItemShadow=""
+
+ColorDialog="rgb:0D/21/50"
+ColorLabel="rgb:0D/21/50"
+ColorLabelText="rgb:EA/F1/FB"
+ColorInput="rgb:0A/1D/4A"
+ColorInputText="rgb:FF/FF/FF"
+ColorInputSelection="rgb:51/96/D6"
+ColorInputSelectionText="rgb:00/12/39"
+ColorListBox="rgb:06/1A/45"
+ColorListBoxText="rgb:E6/EE/FB"
+ColorListBoxSelection="rgb:51/96/D6"
+ColorListBoxSelectionText="rgb:00/12/39"
+ColorScrollBar="rgb:0A/1D/4A"
+ColorScrollBarSlider="rgb:2A/4A/86"
+ColorScrollBarButton="rgb:14/30/6A"
+ColorScrollBarArrow="rgb:C0/D0/EE"
+ColorScrollBarButtonArrow="rgb:C0/D0/EE"
+ColorScrollBarInactiveArrow="rgb:5F/75/9F"
+ColorToolTip="rgb:14/30/6A"
+ColorToolTipText="rgb:FF/FF/FF"
+ColorMoveSizeStatus="rgb:00/12/39"
+ColorMoveSizeStatusText="rgb:F5/A3/5C"
+ColorQuickSwitch="rgb:00/12/39"
+ColorQuickSwitchText="rgb:EA/F1/FB"
+ColorQuickSwitchActive="rgb:1F/4F/96"
+ColorQuickSwitchBorder="rgb:51/96/D6"
+
+# ---- Yazi tipleri (Inter yoksa fontconfig DejaVu Sans'a duser) ----------
+TitleFontNameXft="Inter:size=10:bold,DejaVu Sans:size=10:bold,Sans:size=10:bold"
+MenuFontNameXft="Inter:size=11,DejaVu Sans:size=11,Sans:size=11"
+NormalTaskBarFontNameXft="Inter:size=10,DejaVu Sans:size=10,Sans:size=10"
+ActiveTaskBarFontNameXft="Inter:size=10:weight=600,DejaVu Sans:size=10:bold,Sans:size=10:bold"
+NormalWorkspaceFontNameXft="Inter:size=10,DejaVu Sans:size=10,Sans:size=10"
+ActiveWorkspaceFontNameXft="Inter:size=10:bold,DejaVu Sans:size=10:bold,Sans:size=10:bold"
+ToolButtonFontNameXft="Inter:size=10,DejaVu Sans:size=10,Sans:size=10"
+NormalButtonFontNameXft="Inter:size=10,DejaVu Sans:size=10,Sans:size=10"
+ActiveButtonFontNameXft="Inter:size=10:bold,DejaVu Sans:size=10:bold,Sans:size=10:bold"
+ClockFontNameXft="Inter Display:size=12:weight=600,Inter:size=12:bold,DejaVu Sans:size=12:bold"
+ToolTipFontNameXft="Inter:size=10,DejaVu Sans:size=10,Sans:size=10"
+LabelFontNameXft="Inter:size=10,DejaVu Sans:size=10,Sans:size=10"
+InputFontNameXft="Inter:size=10,DejaVu Sans:size=10,Sans:size=10"
+ListBoxFontNameXft="Inter:size=10,DejaVu Sans:size=10,Sans:size=10"
+ApmFontNameXft="Inter:size=10:weight=600,DejaVu Sans:size=10:bold,Sans:size=10:bold"
+StatusFontNameXft="DejaVu Sans Mono:size=11:bold,Monospace:size=11:bold"
+QuickSwitchFontNameXft="Inter:size=11:bold,DejaVu Sans:size=11:bold,Sans:size=11:bold"
+
+# ---- Masaustu (yedek renk; duvar kagidini pcmanfm cizer) ----------------
+DesktopBackgroundColor="rgb:00/12/39"

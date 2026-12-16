@@ -98,21 +98,6 @@
       "boyut": "~230 MB"
     },
     {
-      "paket": "blender",
-      "ad": "Blender",
-      "kategori": "grafik",
-      "ikon": "blender",
-      "ozet": {
-        "tr": "Modelleme, heykel, animasyon, simülasyon ve video kurgusunu bir arada sunan 3B üretim paketi.",
-        "en": "3D production suite covering modeling, sculpting, animation, simulation and video editing."
-      },
-      "aciklama": {
-        "tr": "Modelleme, heykel, animasyon, simülasyon ve video kurgu için eksiksiz 3B paketi.",
-        "en": "Complete 3D suite for modeling, sculpting, animation, simulation and video editing."
-      },
-      "boyut": "~250 MB"
-    },
-    {
       "paket": "librecad",
       "ad": "LibreCAD",
       "kategori": "grafik",
@@ -126,21 +111,6 @@
         "en": "DXF-based 2D computer-aided design for architecture and engineering."
       },
       "boyut": "~45 MB"
-    },
-    {
-      "paket": "freecad",
-      "ad": "FreeCAD",
-      "kategori": "grafik",
-      "ikon": "freecad",
-      "ozet": {
-        "tr": "Mekanik parça ve ürün tasarımı için parametrik 3B modelleme uygulaması.",
-        "en": "Parametric 3D modeling application for mechanical parts and product design."
-      },
-      "aciklama": {
-        "tr": "Mekanik parça ve ürün tasarımı için parametrik 3B modelleme.",
-        "en": "Parametric 3D modeling for mechanical parts and product design."
-      },
-      "boyut": "~300 MB"
     },
     {
       "paket": "darktable",
@@ -276,21 +246,6 @@
         "en": "Fast auditor for testing login security across many protocols."
       },
       "boyut": "~3 MB"
-    },
-    {
-      "paket": "hashcat",
-      "ad": "Hashcat",
-      "kategori": "guvenlik",
-      "ikon": "dialog-password",
-      "ozet": {
-        "tr": "GPU hızlandırmalı karma (hash) çözümleme ve parola politikası değerlendirme aracı.",
-        "en": "GPU-accelerated hash analysis tool for evaluating password policies."
-      },
-      "aciklama": {
-        "tr": "GPU hızlandırmalı karma analizi; parola politikalarını değerlendirmek için.",
-        "en": "GPU-accelerated hash analysis for evaluating password policies."
-      },
-      "boyut": "~7 MB"
     },
     {
       "paket": "tshark",
@@ -444,21 +399,6 @@
         "en": "Lightweight viewer for PDF, PostScript and other documents."
       },
       "boyut": "~8 MB"
-    },
-    {
-      "paket": "calibre",
-      "ad": "Calibre",
-      "kategori": "ofis",
-      "ikon": "calibre",
-      "ozet": {
-        "tr": "E-kitap kütüphanesini düzenleme, okuma ve biçimler arası dönüştürme uygulaması.",
-        "en": "Application for organizing, reading and converting your e-book library."
-      },
-      "aciklama": {
-        "tr": "E-kitap kütüphanesini düzenleme, okuma ve biçimler arası dönüştürme.",
-        "en": "Organize, read and convert your e-book library across formats."
-      },
-      "boyut": "~180 MB"
     },
     {
       "paket": "gnucash",
@@ -624,36 +564,6 @@
         "en": "Open-source editor for recording, trimming and applying effects to audio."
       },
       "boyut": "~40 MB"
-    },
-    {
-      "paket": "obs-studio",
-      "ad": "OBS Studio",
-      "kategori": "medya",
-      "ikon": "com.obsproject.Studio",
-      "ozet": {
-        "tr": "Sahne ve kaynak yönetimiyle ekran kaydı ve canlı yayın stüdyosu.",
-        "en": "Screen recording and live-streaming studio with scene and source management."
-      },
-      "aciklama": {
-        "tr": "Sahne ve kaynaklarla profesyonel ekran kaydı ve yayın stüdyosu.",
-        "en": "Professional screen capture and streaming studio with scenes and sources."
-      },
-      "boyut": "~120 MB"
-    },
-    {
-      "paket": "kdenlive",
-      "ad": "Kdenlive",
-      "kategori": "medya",
-      "ikon": "kdenlive",
-      "ozet": {
-        "tr": "Çok izli zaman çizelgesi sunan doğrusal olmayan video kurgu uygulaması.",
-        "en": "Non-linear video editor with a multi-track timeline."
-      },
-      "aciklama": {
-        "tr": "Çok izli zaman çizelgesiyle güçlü, ücretsiz video kurgu.",
-        "en": "Powerful, free video editing with a multi-track timeline."
-      },
-      "boyut": "~200 MB"
     },
     {
       "paket": "rhythmbox",

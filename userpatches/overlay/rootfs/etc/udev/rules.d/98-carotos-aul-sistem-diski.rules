@@ -1,0 +1,4 @@
+# CarotOS-AUL: sistemin kendi diski (Armbian etiketi armbi_*) udisks/PCManFM'de "cikarilabilir aygit"
+# olarak gorunmesin (USB bellekten acilan sistemde yanlislikla "Guvenle kaldir" denenmesin).
+# Baglanmasini engellemez; yalnizca udisks2'den gizler. 99-carotos-aul-usb.rules ayni etiketi zaten atliyor.
+ENV{ID_FS_LABEL}=="armbi_*", ENV{UDISKS_IGNORE}="1"

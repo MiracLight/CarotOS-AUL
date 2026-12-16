@@ -28,7 +28,12 @@ EKSTRA = ["nmap", "tcpdump", "tshark", "aircrack-ng", "sqlmap",
           "john", "hydra", "ufw", "fail2ban", "lxterminal", "pcmanfm",
           "libxml-writer-perl", "libnet-ssleay-perl",
           "pkexec", "polkitd", "libnotify-bin", "gir1.2-notify-0.7",
-          "python3-gi", "gir1.2-gtk-3.0", "icewm", "dunst", "lxpolkit"]
+          "python3-gi", "gir1.2-gtk-3.0", "icewm", "dunst", "lxpolkit",
+          # CarotOS 1.4.4.1 uygulamalari (extension: carotos-aul-icewm.sh)
+          "python3-gi-cairo", "rsync", "clamav", "clamav-freshclam", "python3-asyncssh",
+          "ffmpeg", "poppler-utils", "qpdf", "python3-pil", "python3-reportlab",
+          "python3-fonttools", "python3-brotli", "python3-cairosvg",
+          "tesseract-ocr", "tesseract-ocr-tur", "tesseract-ocr-eng"]
 
 
 def indir(bilesen):

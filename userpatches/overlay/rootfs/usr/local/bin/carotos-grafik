@@ -1,0 +1,71 @@
+#!/bin/bash
+# carotos-grafik: ekran cizim modu (GPU / islemci) ve durum.
+#
+#   carotos-grafik [durum]   -> secili modu, GPU surucusunu ve son oturumda ne kullanildigini gosterir
+#   carotos-grafik otomatik  -> (varsayilan) Mali-G610 GPU surucusu (panthor) hazirsa GPU, degilse islemci
+#   carotos-grafik gpu       -> her zaman GPU (Xorg glamor + picom glx)
+#   carotos-grafik cpu       -> her zaman islemci (guvenli mod; AccelMethod none + picom xrender)
+#
+# Secim /etc/carotos/grafik dosyasina yazilir; bir sonraki oturumda (cikis/giris ya da yeniden baslatma)
+# gecerli olur. Oturumu carotos-oturum acar: secime gore Xorg'a /etc/X11/carotos-ekran-gpu.conf ya da
+# carotos-ekran-cpu.conf verir. GPU ile acilan X 30 sn icinde hatayla kapanirsa carotos-oturum o kullanici
+# icin GPU'yu kapatir (~/.local/state/carotos-gpu-basarisiz) ve islemci moduyla yeniden acar.
+set -u
+SECIM=/etc/carotos/grafik
+
+secim_oku() {
+	local s; s=$(tr -d '[:space:]' < "$SECIM" 2>/dev/null)
+	case "$s" in gpu|cpu|otomatik) echo "$s" ;; *) echo otomatik ;; esac
+}
+
+panthor_hazir() {
+	local d
+	for d in /sys/class/drm/renderD*/device/driver; do
+		[ -e "$d" ] && [ "$(basename "$(readlink -f "$d")")" = panthor ] && return 0
+	done
+	return 1
+}
+
+kullanici_evi() {
+	local kul="${SUDO_USER:-}"
+	[ -z "$kul" ] && [ -n "${PKEXEC_UID:-}" ] && kul=$(getent passwd "$PKEXEC_UID" | cut -d: -f1)
+	kul="${kul:-$(id -un)}"
+	getent passwd "$kul" | cut -d: -f6
+}
+
+durum() {
+	local ev; ev=$(kullanici_evi)
+	echo "Secim            : $(secim_oku)   ($SECIM; degistirmek: sudo carotos-grafik otomatik|gpu|cpu)"
+	if panthor_hazir; then echo "GPU surucusu     : panthor hazir ($(ls /dev/dri/renderD* 2>/dev/null | tr '\n' ' '))"
+	else echo "GPU surucusu     : panthor HAZIR DEGIL (otomatik modda islemci kullanilir)"; fi
+	[ -e "$ev/.local/state/carotos-gpu-basarisiz" ] && \
+		echo "UYARI            : GPU ile oturum bir kez acilamadi; bu kullanici icin GPU kapali. Yeniden denemek: rm ~/.local/state/carotos-gpu-basarisiz"
+	local g="$ev/.local/share/xorg/Xorg.0.log"
+	if [ -r "$g" ]; then
+		echo "Son oturum ayari : $(grep -m1 -o 'Using config file: "[^"]*"' "$g" | cut -d'"' -f2)"
+		local s; s=$(grep -h "glamor X acceleration enabled on" "$g" | tail -1 | sed 's/.*enabled on //')
+		if [ -n "$s" ]; then echo "Xorg glamor      : ACIK, cizici: $s"
+		else echo "Xorg glamor      : kapali (cizim islemcide)"; fi
+	else
+		echo "Son oturum       : Xorg gunlugu yok ($g)"
+	fi
+	local p; p=$(pgrep -a -x picom 2>/dev/null | head -1)
+	echo "Kompozitor       : ${p:-calismiyor}"
+}
+
+yaz() {
+	[ "$(id -u)" -eq 0 ] || exec pkexec "$(readlink -f "$0")" "$@"
+	install -d -m 755 /etc/carotos || exit 1
+	printf '%s\n' "$1" > "$SECIM.tmp" && chmod 644 "$SECIM.tmp" && mv "$SECIM.tmp" "$SECIM" \
+		|| { echo "HATA: $SECIM yazilamadi" >&2; exit 1; }
+	# Elle secim yapildiysa onceki "GPU basarisiz" isaretini temizle (kullanici yeniden denemek istiyor).
+	[ "$1" != cpu ] && rm -f "$(kullanici_evi)/.local/state/carotos-gpu-basarisiz"
+	echo "Ekran cizim modu: $1. Gecerli olmasi icin oturumu kapatip yeniden girin (ya da yeniden baslatin)."
+}
+
+case "${1:-durum}" in
+	durum) durum ;;
+	otomatik|gpu|cpu) yaz "$1" ;;
+	-h|--help) sed -n 2,13p "$0" ;;
+	*) echo "Kullanim: carotos-grafik [durum|otomatik|gpu|cpu]" >&2; exit 2 ;;
+esac

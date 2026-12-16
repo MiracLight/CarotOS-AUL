@@ -1,0 +1,72 @@
+#!/bin/bash
+# CarotOS-AUL: greetd'in giristen sonra calistirdigi oturum betigi.
+# greetd -> (bu betik) -> startx -> icewm-session. Oturum bitince greetd giris ekranini geri getirir.
+# - XDG dizinlerini (~/.config/user-dirs.dirs'ten: Masaustu, Indirilenler...) olusturur; ilk seferde Masaustu'ne "Ev klasoru" kisayolu koyar.
+# - startx dogrudan icewm-session calistirdigi icin Xsession.d/.xsessionrc okunmaz: ~/.xsessionrc burada okunur
+#   (Karsilama Sihirbazi'nin dil secimi LANG'i oradan verir).
+# - X'in sesi kaybolmasin: son oturumun cikisi ~/.local/state/carotos-oturum.log dosyasinda kalir.
+# greetd oturumu logind'de "tty" tipi, VT'si XDG_VTNR ile gelir; Xorg bu VT'de logind uzerinden calisir.
+set -u
+
+# NOT: xdg-user-dirs-update BILEREK cagrilmaz. Var olan user-dirs.dirs'te dizini bulunmayan girdileri
+# kullanici silmis sayip $HOME'a cevirir; once dizinler asagida olusturulur.
+MASAUSTU="$HOME/Masaüstü"
+if [ -r "$HOME/.config/user-dirs.dirs" ]; then
+	# shellcheck disable=SC1091
+	. "$HOME/.config/user-dirs.dirs" 2>/dev/null || true
+	MASAUSTU="${XDG_DESKTOP_DIR:-$MASAUSTU}"
+fi
+mkdir -p "$MASAUSTU" 2>/dev/null || true
+for d in "${XDG_DOWNLOAD_DIR:-}" "${XDG_DOCUMENTS_DIR:-}" "${XDG_PICTURES_DIR:-}"; do
+	[ -n "$d" ] && [ "$d" != "$HOME" ] && mkdir -p "$d" 2>/dev/null
+done
+
+# Ev klasoru kisayolu: pcmanfm masaustunde "Home" simgesi gostermez; kullanici silerse geri gelmez.
+ISARET="$HOME/.config/carotos-aul/masaustu-ev-kisayolu"
+if [ ! -e "$ISARET" ] && [ -d "$MASAUSTU" ]; then
+	mkdir -p "$(dirname "$ISARET")" 2>/dev/null
+	if [ ! -e "$MASAUSTU/Ev klasörü.desktop" ]; then
+		printf '[Desktop Entry]\nType=Application\nVersion=1.0\nName=Ev klasörü\nName[en]=Home folder\nExec=pcmanfm %%U\nPath=%s\nIcon=user-home\nTerminal=false\nCategories=System;FileManager;\n' "$HOME" \
+			> "$MASAUSTU/Ev klasörü.desktop" 2>/dev/null
+		chmod 755 "$MASAUSTU/Ev klasörü.desktop" 2>/dev/null
+	fi
+	: > "$ISARET" 2>/dev/null
+fi
+
+# shellcheck disable=SC1091
+[ -r "$HOME/.xsessionrc" ] && . "$HOME/.xsessionrc"
+
+VT="${XDG_VTNR:-1}"
+case "$VT" in ''|*[!0-9]*) VT=1 ;; esac
+GUNLUK="$HOME/.local/state/carotos-oturum.log"
+mkdir -p "$(dirname "$GUNLUK")" 2>/dev/null
+# Ekran cizim modu (carotos-grafik): otomatik = GPU surucusu (panthor) hazirsa GPU (glamor), degilse islemci.
+GPU_HATA="$HOME/.local/state/carotos-gpu-basarisiz"
+grafik_modu() {
+	local s d
+	s=$(tr -d '[:space:]' < /etc/carotos/grafik 2>/dev/null)
+	case "$s" in
+		cpu) echo cpu; return ;;
+		gpu) echo gpu; return ;;
+	esac
+	[ -e "$GPU_HATA" ] && { echo cpu; return; }
+	for d in /sys/class/drm/renderD*/device/driver; do
+		[ -e "$d" ] && [ "$(basename "$(readlink -f "$d")")" = panthor ] && { echo gpu; return; }
+	done
+	echo cpu
+}
+oturum() {
+	/usr/bin/startx /usr/bin/icewm-session -- -config "carotos-ekran-$1.conf" -nolisten tcp "vt$VT" -keeptty >"$GUNLUK" 2>&1
+}
+MOD=$(grafik_modu)
+BAS=$(date +%s)
+oturum "$MOD"
+KOD=$?
+# GPU ile acilan X hemen hatayla kapandiysa (surucu/glamor sorunu): bu kullanici icin GPU'yu kapat,
+# islemci moduyla yeniden ac. Isaret: ~/.local/state/carotos-gpu-basarisiz (carotos-grafik gpu|otomatik siler).
+if [ "$MOD" = gpu ] && [ "$KOD" -ne 0 ] && [ $(( $(date +%s) - BAS )) -lt 30 ]; then
+	{ date; echo "GPU oturumu $KOD koduyla kapandi; islemci moduna gecildi."; tail -n 40 "$GUNLUK"; } > "$GPU_HATA" 2>/dev/null
+	oturum cpu
+	KOD=$?
+fi
+exit "$KOD"

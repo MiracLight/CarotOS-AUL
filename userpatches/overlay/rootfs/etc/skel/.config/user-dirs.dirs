@@ -1,0 +1,9 @@
+# CarotOS-AUL: Turkce XDG dizinleri. Kullanilmayanlar $HOME'a yonlendirilir (dizin olusmaz).
+XDG_DESKTOP_DIR="$HOME/Masaüstü"
+XDG_DOWNLOAD_DIR="$HOME/İndirilenler"
+XDG_DOCUMENTS_DIR="$HOME/Belgeler"
+XDG_PICTURES_DIR="$HOME/Resimler"
+XDG_TEMPLATES_DIR="$HOME"
+XDG_PUBLICSHARE_DIR="$HOME"
+XDG_MUSIC_DIR="$HOME"
+XDG_VIDEOS_DIR="$HOME"

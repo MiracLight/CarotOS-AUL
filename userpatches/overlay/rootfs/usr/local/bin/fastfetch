@@ -1,0 +1,38 @@
+#!/bin/sh
+# CarotOS-AUL fastfetch sarmalayicisi (/usr/local/bin/fastfetch; gercek ikili /usr/bin/fastfetch).
+# Sorun: kaplumbaga logosu (36 sutun + 4 bosluk) bilgilerin solunda cizilir; terminal dar olunca
+# uzun bilgi satirlari alt satira kayar ve logoyu bozar. Logo KUCULTULMEZ, yerlesim secilir:
+#   genislik yeterli          -> logo solda (normal gorunum)
+#   logo sigiyor, yan yana yok -> logo ustte, bilgiler altinda (--logo-position top)
+#   logo bile sigmiyor (<40)   -> logosuz (--logo none)
+# Kullanici argumanlari aynen ve EN SONA eklenir (bizim seceneklerimizi ezer). Logo/cikti bicimini
+# kendisi belirleyen argumanlarda (ornek --logo, --pipe, --json, --help) hic karisilmaz.
+GERCEK=/usr/bin/fastfetch
+LOGO_ALANI=40   # /etc/xdg/fastfetch/config.jsonc: logo width 36 + padding left 1 + right 3
+
+[ -x "$GERCEK" ] || { echo "fastfetch: $GERCEK bulunamadi" >&2; exit 127; }
+# Terminal degilse (boru, dosya) yerlesim sorunu yok.
+[ -t 1 ] || exec "$GERCEK" "$@"
+
+for a in "$@"; do
+	case "$a" in
+		-l|--logo*|--pipe*|--json*|-h|--help*|-v|--version|--list-*|--print-*|--gen-config*|--format*|\
+		-s|--structure*|-c|--config|--load-config|--file*|--raw*|--data*|--kitty*|--sixel*|--chafa*|--iterm*)
+			exec "$GERCEK" "$@" ;;
+	esac
+done
+
+SUTUN=$(stty size 2>/dev/null </dev/tty | cut -d' ' -f2)
+case "$SUTUN" in ''|*[!0-9]*) exec "$GERCEK" "$@" ;; esac
+
+# Genis terminalde olcmeye gerek yok (en uzun bilgi satiri ~70 sutun).
+[ "$SUTUN" -ge 120 ] && exec "$GERCEK" "$@"
+[ "$SUTUN" -lt "$LOGO_ALANI" ] && exec "$GERCEK" --logo none "$@"
+
+# Bilgi sutununun gercek genisligi (renksiz, logosuz; wc -L UTF-8 gorunur genislik sayar).
+BILGI=$("$GERCEK" --logo none --pipe true "$@" 2>/dev/null | wc -L)
+case "$BILGI" in ''|*[!0-9]*) BILGI=80 ;; esac
+if [ $((LOGO_ALANI + BILGI)) -le "$SUTUN" ]; then
+	exec "$GERCEK" "$@"
+fi
+exec "$GERCEK" --logo-position top "$@"

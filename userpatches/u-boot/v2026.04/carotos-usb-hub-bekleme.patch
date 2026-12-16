@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: CarotOS-AUL <carotosproject@gmail.com>
+Subject: usb: longer connect wait for devices behind external hubs
+
+The Orange Pi 5 cannot boot from a USB disk behind a USB 3.0 hub on its
+USB 3.0 port: the disk is not ready inside the 1 s hub connect window.
+Give non-root hubs 1 s power-good delay and 3 s connect timeout, and let
+usb_test_unit_ready retry for 3 s. Root hubs keep stock timing.
+---
+diff --git a/common/usb_hub.c b/common/usb_hub.c
+--- a/common/usb_hub.c
++++ b/common/usb_hub.c
+@@ -48,6 +48,9 @@
+ #define HUB_LONG_RESET_TIME	200
+ 
+ #define HUB_DEBOUNCE_TIMEOUT	CONFIG_USB_HUB_DEBOUNCE_TIMEOUT
++/* CarotOS-AUL: extra wait for devices behind external hubs (ms) */
++#define CAROTOS_EXT_HUB_PGOOD_MS	1000
++#define CAROTOS_EXT_HUB_TIMEOUT_MS	3000
+ 
+ #define PORT_OVERCURRENT_MAX_SCAN_COUNT		3
+ 
+@@ -202,6 +205,21 @@
+ 		pgood_delay = max(pgood_delay,
+ 			          (unsigned)simple_strtol(env, NULL, 0));
+ #endif
++
++#if CONFIG_IS_ENABLED(DM_USB)
++	/*
++	 * CarotOS-AUL: devices behind an external (non-root) hub, especially
++	 * USB 3.0 hubs whose SuperSpeed ports are reset here, need more time
++	 * than the spec minimum before they connect. Without this the boot
++	 * disk behind a hub on the Orange Pi 5 USB 3.0 port is never found.
++	 * Root hubs keep the stock timing, so direct boot is not slowed down.
++	 */
++	if (!usb_hub_is_root_hub(dev->dev)) {
++		pgood_delay = max(pgood_delay, (unsigned)CAROTOS_EXT_HUB_PGOOD_MS);
++		printf("CarotOS: harici USB hub, %u+%u ms bekleniyor\n",
++		       pgood_delay, CAROTOS_EXT_HUB_TIMEOUT_MS);
++	}
++#endif
+ 	debug("pgood_delay=%dms\n", pgood_delay);
+ 
+ 	/*
+@@ -216,6 +234,12 @@
+ 	 * usb_hub_configure() later.
+ 	 */
+ 	hub->connect_timeout = hub->query_delay + HUB_DEBOUNCE_TIMEOUT;
++#if CONFIG_IS_ENABLED(DM_USB)
++	if (!usb_hub_is_root_hub(dev->dev))
++		hub->connect_timeout = hub->query_delay +
++				       max(HUB_DEBOUNCE_TIMEOUT,
++					   CAROTOS_EXT_HUB_TIMEOUT_MS);
++#endif
+ 	debug("devnum=%d poweron: query_delay=%d connect_timeout=%d\n",
+ 	      dev->devnum, max(100, (int)pgood_delay),
+ 	      max(100, (int)pgood_delay) + HUB_DEBOUNCE_TIMEOUT);
+diff --git a/common/usb_storage.c b/common/usb_storage.c
+--- a/common/usb_storage.c
++++ b/common/usb_storage.c
+@@ -1032,7 +1032,8 @@
+ 
+ static int usb_test_unit_ready(struct scsi_cmd *srb, struct us_data *ss)
+ {
+-	int retries = 10;
++	/* CarotOS-AUL: 3 s instead of 1 s, slow USB 3.0 sticks behind hubs */
++	int retries = 30;
+ 
+ 	do {
+ 		memset(&srb->cmd[0], 0, 12);

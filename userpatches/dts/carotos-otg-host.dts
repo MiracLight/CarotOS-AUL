@@ -1,0 +1,18 @@
+/*
+ * CarotOS-AUL: Orange Pi 5 yan USB 2.0 Type-A portu.
+ * Bu port USB-C OTG denetleyicisine (usb@fc000000, usb_host0_xhci) bagli. Mainline 6.18 DT'si
+ * denetleyiciyi dr_mode="otg" ile acar ve rol degistiricisi olmadan cihaz (gadget) modunda kalir;
+ * porta takilan klavye/fare gorunmez. 2026-12-09 kartta dogrulandi: debugfs ile "host" yazilinca
+ * aygit hemen goruldu. Bedeli: USB-C veri portu da yalnizca host olur (gadget modu yok).
+ */
+/dts-v1/;
+/plugin/;
+/ {
+	compatible = "rockchip,rk3588s";
+	fragment@0 {
+		target-path = "/usb@fc000000";
+		__overlay__ {
+			dr_mode = "host";
+		};
+	};
+};

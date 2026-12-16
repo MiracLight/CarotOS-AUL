@@ -1,0 +1,54 @@
+#!/bin/sh
+# CarotOS-AUL: panel tepsi uygulamalarini kullanici ayarina gore baslatir ya da durdurur.
+# Ayar: ~/.config/carotos/panel.conf (Panel Ayarlari > Tepsi simgeleri yazar)
+#   ses=1                   carotos-tepsi: ses duzeyi simgesi            varsayilan ACIK
+#   bluetooth=1             carotos-tepsi: Bluetooth simgesi             varsayilan ACIK
+#                           (USB Bluetooth bagdastiricisi takili degilse simge gorunmez)
+#   bluetooth_yok_goster=0  bagdastirici yokken de Bluetooth simgesini goster
+#   ag=1                    nm-applet (Wi-Fi / ag durumu)                varsayilan ACIK
+# Ses ve Bluetooth TEK surectir (carotos-tepsi): ikisi de kapaliysa calismaz; calisirken panel.conf
+# degisikliklerini kendisi izler (simgeyi gizler/gosterir, ikisi de kapaninca kendiliginden cikar).
+# Tekrar tekrar calistirilabilir: calisani yeniden baslatmaz, kapaliysa durdurur.
+# Cagiranlar: /etc/X11/icewm/startup (oturum acilisi), carotos-welcome (ayar degisince).
+# Program kurulu degilse o oge sessizce atlanir.
+
+AYAR="${XDG_CONFIG_HOME:-$HOME/.config}/carotos/panel.conf"
+UID_="$(id -u)"
+TEPSI=/usr/local/bin/carotos-tepsi
+TEPSI_DESEN='carotos-tepsi --tepsi$'
+
+deger() { # anahtar varsayilan -> 0/1 (dosyadaki son gecerli satir)
+	v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\([01]\)[[:space:]]*$/\1/p" "$AYAR" 2>/dev/null | tail -n 1)
+	echo "${v:-$2}"
+}
+
+calisiyor() { pgrep -u "$UID_" -x "$1" >/dev/null 2>&1; }
+
+esle() { # istenen(0/1) surec_adi komut...
+	istek=$1; ad=$2; shift 2
+	if [ "$istek" = 1 ]; then
+		command -v "$1" >/dev/null 2>&1 || return 0
+		calisiyor "$ad" && return 0
+		"$@" >/dev/null 2>&1 &
+	else
+		calisiyor "$ad" && pkill -u "$UID_" -x "$ad" 2>/dev/null
+	fi
+	return 0
+}
+
+esle "$(deger ag 1)" nm-applet nm-applet
+
+# Ses + Bluetooth: carotos-tepsi
+if [ "$(deger ses 1)" = 1 ] || [ "$(deger bluetooth 1)" = 1 ]; then
+	if [ -x "$TEPSI" ] && ! pgrep -u "$UID_" -f "$TEPSI_DESEN" >/dev/null 2>&1; then
+		"$TEPSI" --tepsi >/dev/null 2>&1 &
+	fi
+else
+	pkill -u "$UID_" -f "$TEPSI_DESEN" 2>/dev/null
+fi
+
+# Eski tepsi programlari (carotos-tepsi'nin yerine gectigi): eski bir oturumdan kalmissa durdur
+for eski in volumeicon blueman-applet; do
+	calisiyor "$eski" && pkill -u "$UID_" -x "$eski" 2>/dev/null
+done
+exit 0

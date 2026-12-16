@@ -1,0 +1,221 @@
+#!/bin/bash
+# CarotOS-AUL: kurum kok sertifikasi (ornegin MEB) ekleme yardimcisi. Sertifika INDIRILMEZ; dosyayi kullanici verir.
+# Eklenen yerler:
+#   1) NSS veritabanlari: ~/.pki/nssdb (Chromium, Brave, Ungoogled Chromium, QtWebEngine: Falkon, qutebrowser)
+#      ve Flatpak/Snap tarayicilarinin kendi nssdb'leri - guven "C,,"
+#   2) Gecko profilleri (cert9.db olanlar): Firefox/Firefox ESR, LibreWolf, Waterfox, Floorp, Thunderbird,
+#      Flatpak/Snap surumleri dahil - guven "C,,"
+#   3) (onerilen, --sistem) sistem deposu /usr/local/share/ca-certificates + update-ca-certificates (pkexec ile).
+#      Firefox imajda p11-kit-trust ilkesiyle bu depoyu okur: henuz acilmamis profiller de kapsanir.
+#      WebKitGTK (GNOME Web/Epiphany), curl, wget, apt, Python, git de bu depoyu kullanir.
+# Kullanim:
+#   carotos-sertifika-ekle [--sistem] [--ad AD] DOSYA.crt|.cer|.pem|.der
+#   carotos-sertifika-ekle --gui [DOSYA]        (masaustu penceresi; dosya verilmezse secici acilir)
+# Dahili: carotos-sertifika-ekle --sistem-yaz AD   (pkexec ile root calisir; PEM stdin'den okunur)
+set -u
+
+ADIM="carotos-sertifika-ekle"
+KOK_DIZIN=/usr/local/share/ca-certificates
+GUI=0; SISTEM=0; AD=""; DOSYA=""
+TMP=""
+SONUC=""
+
+yardim() {
+	cat <<'YARDIM'
+Kullanim: carotos-sertifika-ekle [SECENEKLER] [DOSYA]
+
+  DOSYA        .crt, .cer, .pem veya .der (PEM ya da DER biciminde)
+  --sistem     Sistem deposuna da ekle (onerilir; Firefox'un tum profilleri, GNOME Web,
+               curl, apt bunu kullanir; yonetici parolasi sorulur)
+  --ad AD      Sertifika takma adi (varsayilan: dosya adi)
+  --gui        Pencere ile calis (dosya secici ve onay penceresi)
+  -h, --help   Bu yardim
+
+Sertifikayi yalnizca guvendiginiz kurumdan (ornegin MEB) aldiginiz dosyayla ekleyin.
+YARDIM
+}
+
+temizle() { [ -n "$TMP" ] && rm -rf "$TMP"; }
+trap temizle EXIT
+
+# Metni hem ekrana yazar hem pencere sonucuna ekler.
+yaz() { printf '%s\n' "$*"; SONUC="$SONUC$*"$'\n'; }
+
+# Takma ad: yalnizca harf, rakam, nokta, tire, alt cizgi
+ad_temizle() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_' | sed -e 's/^[._-]*//' -e 's/_\{2,\}/_/g'; }
+
+# DOSYA'yi PEM'e cevirir ($2). PEM ise dogrular, DER ise donusturur.
+pem_hazirla() {
+	local girdi=$1 cikti=$2
+	[ -r "$girdi" ] || { echo "Dosya okunamadi: $girdi" >&2; return 1; }
+	if openssl x509 -inform PEM -in "$girdi" -out "$cikti" 2>/dev/null; then return 0; fi
+	if openssl x509 -inform DER -in "$girdi" -out "$cikti" 2>/dev/null; then return 0; fi
+	echo "Gecerli bir X.509 sertifikasi degil (PEM ya da DER bekleniyor): $girdi" >&2
+	return 1
+}
+
+bilgi_yaz() {
+	openssl x509 -in "$1" -noout -subject -issuer -enddate -fingerprint -sha256 2>/dev/null \
+		| sed -e 's/^subject=/Konu: /' -e 's/^issuer=/Veren: /' -e 's/^notAfter=/Gecerlilik sonu: /' \
+		      -e 's/^sha256 Fingerprint=/SHA-256 parmak izi: /' -e 's/^SHA256 Fingerprint=/SHA-256 parmak izi: /'
+}
+
+# NSS veritabanina ekler: $1=dizin $2=takma ad $3=pem
+nss_ekle() {
+	local db=$1 nick=$2 pem=$3
+	if certutil -d "sql:$db" -L -n "$nick" >/dev/null 2>&1; then
+		certutil -d "sql:$db" -D -n "$nick" >/dev/null 2>&1   # ayni ad varsa yenile
+	fi
+	certutil -d "sql:$db" -A -t "C,," -n "$nick" -i "$pem" 2>&1 || return 1
+	certutil -d "sql:$db" -L -n "$nick" >/dev/null 2>&1
+}
+
+# --- root kipi: pkexec ile cagrilir; PEM stdin'den gelir, dosya yolu alinmaz ---
+sistem_yaz() {
+	local ad=$1 gecici dest
+	[ "$(id -u)" = "0" ] || { echo "Bu kip yalnizca root icindir." >&2; return 1; }
+	case "$ad" in ''|*[!A-Za-z0-9._-]*) echo "Gecersiz ad." >&2; return 1 ;; esac
+	gecici=$(mktemp) || return 1
+	cat > "$gecici"
+	dest="$KOK_DIZIN/carotos-$ad.crt"
+	install -d -m 755 "$KOK_DIZIN"
+	if ! openssl x509 -inform PEM -in "$gecici" -out "$dest" 2>/dev/null; then
+		rm -f "$gecici" "$dest"; echo "Sertifika dogrulanamadi." >&2; return 1
+	fi
+	rm -f "$gecici"
+	chmod 644 "$dest"
+	update-ca-certificates >/dev/null 2>&1 || { echo "update-ca-certificates basarisiz." >&2; return 1; }
+	[ -e "/etc/ssl/certs/carotos-$ad.pem" ] || { echo "Sertifika sistem deposunda gorunmuyor." >&2; return 1; }
+	return 0
+}
+
+ekle() {
+	local pem=$1 nick=$2 basari=0 hata=0 db p cikti
+	command -v certutil >/dev/null 2>&1 || { yaz "HATA: certutil bulunamadi (libnss3-tools paketi gerekli)."; return 1; }
+
+	# 1) Kullanici NSS veritabani (yoksa olusturulur: Chromium/QtWebEngine ilk acilista bunu kullanir)
+	db="$HOME/.pki/nssdb"
+	mkdir -p "$db"
+	if [ ! -f "$db/cert9.db" ]; then
+		certutil -N -d "sql:$db" --empty-password >/dev/null 2>&1 || yaz "UYARI: $db olusturulamadi."
+	fi
+	if cikti=$(nss_ekle "$db" "$nick" "$pem"); then
+		yaz "TAMAM: Chromium/QtWebEngine tabanli tarayicilar ($db)."; basari=$((basari+1))
+	else
+		yaz "HATA: $db icine eklenemedi: $cikti"; hata=$((hata+1))
+	fi
+	# Flatpak/Snap tarayicilarinin kendi NSS veritabanlari (yalnizca var olanlar)
+	for db in "$HOME"/.var/app/*/.pki/nssdb "$HOME"/snap/*/current/.pki/nssdb; do
+		[ -f "$db/cert9.db" ] || continue
+		if cikti=$(nss_ekle "$db" "$nick" "$pem"); then
+			yaz "TAMAM: $db"; basari=$((basari+1))
+		else
+			yaz "HATA: $db icine eklenemedi: $cikti"; hata=$((hata+1))
+		fi
+	done
+
+	# 2) Gecko profilleri (daha once acilmis, cert9.db olusmus olanlar)
+	local bulundu=0
+	# Firefox 153 ESR yeni profilleri XDG yoluna (~/.config/mozilla/firefox) acar; eski yol ~/.mozilla/firefox.
+	for p in "$HOME"/.config/mozilla/firefox/*/ "$HOME"/.config/mozilla/firefox-esr/*/ \
+		"$HOME"/.mozilla/firefox/*/ "$HOME"/.mozilla/firefox-esr/*/ \
+		"$HOME"/.config/librewolf/librewolf/*/ "$HOME"/.config/mozilla/thunderbird/*/ \
+		"$HOME"/.librewolf/*/ "$HOME"/.waterfox/*/ "$HOME"/.floorp/*/ "$HOME"/.thunderbird/*/ \
+		"$HOME"/snap/firefox/common/.mozilla/firefox/*/ "$HOME"/snap/thunderbird/common/.thunderbird/*/ \
+		"$HOME"/.var/app/org.mozilla.firefox/.mozilla/firefox/*/ \
+		"$HOME"/.var/app/io.gitlab.librewolf-community/.librewolf/*/ \
+		"$HOME"/.var/app/net.waterfox.waterfox/.waterfox/*/ \
+		"$HOME"/.var/app/one.ablaze.floorp/.floorp/*/ \
+		"$HOME"/.var/app/org.mozilla.Thunderbird/.thunderbird/*/; do
+		[ -f "${p}cert9.db" ] || continue
+		bulundu=1
+		if cikti=$(nss_ekle "${p%/}" "$nick" "$pem"); then
+			yaz "TAMAM: Gecko profili (${p%/})."; basari=$((basari+1))
+		else
+			yaz "HATA: Gecko profiline eklenemedi (${p%/}): $cikti"; hata=$((hata+1))
+		fi
+	done
+	if [ "$bulundu" = 0 ] && [ "$SISTEM" != 1 ]; then
+		yaz "BILGI: Acilmis bir Firefox/Gecko profili yok. Tum Firefox profillerini (yenileri dahil) kapsamak icin"
+		yaz "      'Tum sistem' secenegini kullanin (carotos-sertifika-ekle --sistem DOSYA)."
+	fi
+
+	# 3) Sistem deposu (istege bagli)
+	if [ "$SISTEM" = 1 ]; then
+		if ! command -v pkexec >/dev/null 2>&1; then
+			yaz "HATA: pkexec bulunamadi, sistem deposuna eklenemedi."; hata=$((hata+1))
+		elif pkexec "$(readlink -f "$0")" --sistem-yaz "$AD" < "$pem"; then
+			yaz "TAMAM: Sistem deposuna eklendi: Firefox (tum profiller), GNOME Web, curl, apt, Python, git."; basari=$((basari+1))
+		else
+			yaz "HATA: Sistem deposuna eklenemedi (parola iptal edilmis olabilir)."; hata=$((hata+1))
+		fi
+	fi
+
+	yaz ""
+	yaz "Ozet: $basari basarili, $hata hatali. Acik tarayicilari kapatip yeniden acin."
+	[ "$basari" -gt 0 ]
+}
+
+# --- GUI yardimcilari (yad) ---
+gui_hata() { yad --center --error --title="Sertifika Ekle (MEB)" --no-markup --text="$1" --button="Tamam:0" >/dev/null 2>&1; }
+
+# --- argumanlar ---
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-h|--help) yardim; exit 0 ;;
+		--gui) GUI=1 ;;
+		--sistem) SISTEM=1 ;;
+		--ad) shift; AD="${1:-}" ;;
+		--sistem-yaz) shift; sistem_yaz "${1:-}"; exit $? ;;
+		-*) echo "Bilinmeyen secenek: $1" >&2; yardim >&2; exit 2 ;;
+		*) DOSYA="$1" ;;
+	esac
+	shift
+done
+
+command -v openssl >/dev/null 2>&1 || { echo "HATA: openssl bulunamadi." >&2; exit 2; }
+
+if [ "$GUI" = 1 ]; then
+	command -v yad >/dev/null 2>&1 || { echo "HATA: yad bulunamadi; komut satirindan kullanin: $ADIM DOSYA" >&2; exit 2; }
+	if [ -z "$DOSYA" ]; then
+		DOSYA=$(yad --center --file --title="Sertifika Ekle (MEB): sertifika dosyasini secin" \
+			--width=760 --height=480 --filename="$HOME/" \
+			--file-filter="Sertifika dosyalari | *.crt *.cer *.pem *.der" \
+			--file-filter="Tum dosyalar | *" 2>/dev/null) || exit 0
+		[ -n "$DOSYA" ] || exit 0
+	fi
+fi
+
+[ -n "$DOSYA" ] || { yardim >&2; exit 2; }
+TMP=$(mktemp -d) || exit 1
+PEM="$TMP/sertifika.pem"
+if ! HATA_METNI=$(pem_hazirla "$DOSYA" "$PEM" 2>&1); then
+	if [ "$GUI" = 1 ]; then gui_hata "$HATA_METNI"; else echo "$HATA_METNI" >&2; fi
+	exit 1
+fi
+
+if [ -z "$AD" ]; then
+	AD=$(basename "$DOSYA"); AD=${AD%.*}
+fi
+AD=$(ad_temizle "$AD"); [ -n "$AD" ] || AD="kurum-sertifikasi"
+NICK="CarotOS-$AD"
+
+if [ "$GUI" = 1 ]; then
+	yad --center --question --title="Sertifika Ekle (MEB)" --no-markup --width=640 \
+		--text="Bu sertifika tarayicilara guvenilir kok sertifika olarak eklensin mi?"$'\n\n'"$(bilgi_yaz "$PEM")"$'\n\n'"Yalnizca guvendiginiz kurumdan (ornegin MEB) aldiginiz sertifikayi ekleyin." \
+		--button="Iptal:1" --button="Yalnizca bu kullanici:10" --button="Tum tarayicilar ve sistem (onerilen):20" >/dev/null 2>&1
+	case $? in
+		10) SISTEM=0 ;;
+		20) SISTEM=1 ;;
+		*) exit 0 ;;
+	esac
+else
+	yaz "Sertifika bilgisi:"; yaz "$(bilgi_yaz "$PEM")"; yaz ""
+fi
+
+ekle "$PEM" "$NICK"
+DURUM=$?
+if [ "$GUI" = 1 ]; then
+	yad --center --info --title="Sertifika Ekle (MEB)" --no-markup --width=560 --text="$SONUC" --button="Tamam:0" >/dev/null 2>&1
+fi
+exit $DURUM

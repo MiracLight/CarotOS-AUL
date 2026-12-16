@@ -1,6 +1,6 @@
 {
-  "ad": "CarotOS-AUL",
-  "surum": "0.0.1-gelistirme",
+  "ad": "CarotOS AUL",
+  "surum": "1.1",
   "taban": "Debian 13 trixie arm64 (Armbian)",
   "ilk_hedef_kart": "orangepi5",
   "armbian_build_commit": "ab66461b00d31564680b5c9b2a1ce591326788df",

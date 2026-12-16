@@ -21,9 +21,25 @@ ekstra bir IPC kanali gerekmiyor.
 from __future__ import annotations
 
 from ag_guvenlik import loopback_adres_mi  # noqa: E402
+from olay_gunlugu import GUNLUK  # noqa: E402
 
 import socket
 import threading
+
+
+MAKS_SATIR = 4096               # bayt: tek bir komut satiri icin ust sinir
+
+
+def _uyandir(adres: str, port: int) -> None:
+    """accept() cagrisini uyandirmak icin kendine kisa bir baglanti acar ve KAPATIR."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.settimeout(1)
+        s.connect_ex((adres, port))
+    except OSError:
+        pass
+    finally:
+        s.close()
 
 
 class SahteGirisServisi:
@@ -57,13 +73,7 @@ class SahteGirisServisi:
     def durdur(self) -> None:
         self._calisiyor = False
         if self._soket:
-            try:
-                # kendine sahte bir baglanti acip accept() cagrisini uyandir
-                socket.socket(socket.AF_INET, socket.SOCK_STREAM).connect_ex(
-                    (self.bind_adres, self.port)
-                )
-            except OSError:
-                pass
+            _uyandir(self.bind_adres, self.port)
             self._soket.close()
 
     def _dinle(self) -> None:
@@ -77,6 +87,7 @@ class SahteGirisServisi:
     def _istemciyi_isle(self, conn: socket.socket) -> None:
         try:
             conn.settimeout(10)
+            GUNLUK.kaydet("giris", "baglanti", port=self.port)
             conn.sendall(b"220 CarotOS Egitim Servisi\r\n")
             girilen_kullanici = None
             arabellek = b""
@@ -86,6 +97,8 @@ class SahteGirisServisi:
                     break
                 arabellek += veri
                 if b"\r\n" not in arabellek and b"\n" not in arabellek:
+                    if len(arabellek) > MAKS_SATIR:
+                        break            # satir sonu gelmeyen veri sinirsiz biriktirilmez
                     continue
                 satir = arabellek.decode("utf-8", errors="ignore").strip()
                 arabellek = b""
@@ -100,8 +113,10 @@ class SahteGirisServisi:
                         girilen_kullanici == self.kullanici
                         and girilen_parola == self.parola
                     ):
+                        GUNLUK.kaydet("giris", "giris_basarili", girilen_kullanici or "", self.port)
                         conn.sendall(b"230 Giris basarili\r\n")
                     else:
+                        GUNLUK.kaydet("giris", "giris_basarisiz", girilen_kullanici or "", self.port)
                         conn.sendall(b"530 Giris basarisiz\r\n")
                 elif ust.startswith("QUIT"):
                     conn.sendall(b"221 Bye\r\n")

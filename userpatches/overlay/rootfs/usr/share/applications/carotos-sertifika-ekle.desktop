@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Sertifika Ekle (MEB)
+Name[en]=Add Certificate (MEB)
+Name[tr]=Sertifika Ekle (MEB)
+Comment=Add an institution root certificate to Firefox and the system
+Comment[tr]=Kurum kök sertifikasını (ör. MEB) Firefox ve sisteme ekler
+Exec=/usr/local/bin/carotos-sertifika-ekle --gui
+Icon=application-certificate
+Terminal=false
+Categories=Settings;Security;
+Keywords=sertifika;certificate;meb;ca;kök;
