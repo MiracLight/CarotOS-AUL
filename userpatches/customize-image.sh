@@ -220,7 +220,8 @@ ForwardToSyslog=no
 	for f in carotos-grafik carotos-kompozitor; do
 		[ -x "${HEDEF:-}/usr/local/bin/$f" ] || { echo "HATA: /usr/local/bin/$f yok" >&2; exit 1; }
 	done
-	grep -q 'policy4/scaling_min_freq' "${HEDEF:-}/etc/tmpfiles.d/carotos-cpu.conf" || { echo "HATA: buyuk cekirdek alt frekansi yok" >&2; exit 1; }
+	grep -q '^vsync = true;' "${HEDEF:-}/etc/xdg/picom/carotos.conf" || { echo "HATA: picom vsync acik degil" >&2; exit 1; }
+	grep -q 'GPU_MIN=600000000' "${HEDEF:-}/usr/local/bin/carotos-performans" && grep -q 'CPU_MIN=1008000' "${HEDEF:-}/usr/local/bin/carotos-performans" || { echo "HATA: carotos-performans frekans tabanlari yok" >&2; exit 1; }
 	# Widget'lar: program calistirilabilir, IceWM katman kurali var
 	[ -x "${HEDEF:-}/opt/carotos/widget/carotos-widget.py" ] || { echo "HATA: carotos-widget.py calistirilabilir degil" >&2; exit 1; }
 	grep -q '^carotos-widget-kart.ignoreTaskBar: 1' "${HEDEF:-}/etc/X11/icewm/winoptions" && grep -q '^carotos-widget-kart.layer: Below' "${HEDEF:-}/etc/X11/icewm/winoptions" || { echo "HATA: widget winoptions yok" >&2; exit 1; }
@@ -264,6 +265,26 @@ ForwardToSyslog=no
 	for s in 16 22 24; do for a in ses-sessiz ses-dusuk ses-orta ses-yuksek ses-yok bt-acik bt-kapali bt-bagli bt-yok; do
 		[ -f "${HEDEF:-}/usr/share/icons/hicolor/${s}x${s}/status/carotos-tepsi-$a.png" ] || { echo "HATA: tepsi simgesi yok: ${s}px $a" >&2; exit 1; }
 	done; done
+	# Ag simgesi (nm-applet yerine carotos-tepsi; geri donus panel.conf ag_nmapplet=1)
+	[ -f "${HEDEF:-}/usr/local/lib/carotos-tepsi/carotos_tepsi.py" ] || { echo "HATA: carotos-tepsi modulu yok" >&2; exit 1; }
+	python3 -I -c 'import ast,sys; ast.parse(open(sys.argv[1],encoding="utf-8").read())' "${HEDEF:-}/usr/local/lib/carotos-tepsi/carotos_tepsi.py" || { echo "HATA: carotos_tepsi.py sozdizimi bozuk" >&2; exit 1; }
+	grep -q 'ag_nmapplet' "${HEDEF:-}/usr/local/bin/carotos-panel-tepsi" || { echo "HATA: panel-tepsi eski (ag secenegi yok)" >&2; exit 1; }
+	grep -q 'carotos-tepsi --ag' "${HEDEF:-}/etc/X11/icewm/menu" || { echo "HATA: menude Ag Baglantilari girdisi yok" >&2; exit 1; }
+	for s in 16 22 24; do for a in kablolu kablo-yok baglaniyor baglaniyor-wifi wifi-yok wifi-kapali kapali yok wifi-1 wifi-2 wifi-3 wifi-4 wifi-1-kilit wifi-2-kilit wifi-3-kilit wifi-4-kilit; do
+		[ -f "${HEDEF:-}/usr/share/icons/hicolor/${s}x${s}/status/carotos-tepsi-ag-$a.png" ] || { echo "HATA: ag simgesi yok: ${s}px $a" >&2; exit 1; }
+	done; done
+	# Hafif Mod / Konfor Modu + Magaza Servisler
+	[ -f "${HEDEF:-}/opt/carotos/ortak/servisler.py" ] || { echo "HATA: /opt/carotos/ortak/servisler.py yok" >&2; exit 1; }
+	[ -x "${HEDEF:-}/usr/local/bin/carotos-mod" ] || { echo "HATA: carotos-mod yok ya da calistirilabilir degil" >&2; exit 1; }
+	[ -f "${HEDEF:-}/etc/skel/.config/carotos/masaustu-kapali" ] || { echo "HATA: varsayilan Hafif Mod bayragi (skel masaustu-kapali) yok" >&2; exit 1; }
+	grep -qx 'hafif' "${HEDEF:-}/etc/skel/.config/carotos/mod" || { echo "HATA: skel mod dosyasi 'hafif' degil" >&2; exit 1; }
+	WPH=$(sed -n 's/^DesktopBackgroundImage="\(.*\)"$/\1/p' "${HEDEF:-}/etc/skel/.config/icewm/prefoverride")
+	[ -n "$WPH" ] && [ -f "${HEDEF:-}$WPH" ] || { echo "HATA: Hafif Mod duvar kagidi (skel icewm prefoverride) yok: $WPH" >&2; exit 1; }
+	python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import servisler; assert servisler.PAKET_IZINLI and servisler.mod_oku' "${HEDEF:-}/opt/carotos/ortak" || { echo "HATA: servisler.py yuklenemiyor" >&2; exit 1; }
+	# Performans (kart olcumu 2026-12-17): carotos-performans.service armbian-hardware-optimize'dan sonra
+	[ -x "${HEDEF:-}/usr/local/bin/carotos-performans" ] || { echo "HATA: carotos-performans yok" >&2; exit 1; }
+	[ "$(readlink "${HEDEF:-}/etc/systemd/system/multi-user.target.wants/carotos-performans.service")" = "../carotos-performans.service" ] || { echo "HATA: carotos-performans.service etkin degil" >&2; exit 1; }
+	grep -q 'Pin-Priority: -1' "${HEDEF:-}/etc/apt/preferences.d/carotos-firmware" && grep -q 'firmware-realtek' "${HEDEF:-}/etc/apt/preferences.d/carotos-firmware" || { echo "HATA: firmware apt kilidi yok" >&2; exit 1; }
 	grep -q 'carotos-kompozitor baslat' "${HEDEF:-}/etc/X11/icewm/startup" || { echo "HATA: startup kompozitoru baslatmiyor" >&2; exit 1; }
 	grep -q 'taskset -a -p -c 4-7' "${HEDEF:-}/etc/X11/icewm/startup" || { echo "HATA: startup X'i buyuk cekirdeklere sabitlemiyor" >&2; exit 1; }
 	[ -f "${HEDEF:-}/etc/xdg/picom/carotos.conf" ] && grep -q 'backend = "glx"' "${HEDEF:-}/etc/xdg/picom/carotos-gpu.conf" || { echo "HATA: picom ayarlari eksik" >&2; exit 1; }
@@ -274,6 +295,23 @@ ForwardToSyslog=no
 		for k in amixer aplay alsamixer rfkill bluetoothctl lxterminal; do command -v "$k" >/dev/null 2>&1 || { echo "HATA: $k yok (carotos-tepsi gerektirir)" >&2; exit 1; }; done
 		! dpkg -s volumeicon-alsa >/dev/null 2>&1 || { echo "HATA: volumeicon-alsa hala kurulu" >&2; exit 1; }
 		ls /usr/lib/aarch64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader*svg* >/dev/null 2>&1 || { echo "HATA: GTK SVG yukleyicisi (librsvg2-common) yok" >&2; exit 1; }
+		command -v nm-connection-editor >/dev/null 2>&1 || { echo "HATA: nm-connection-editor yok (network-manager-gnome)" >&2; exit 1; }
+		rm -rf /usr/local/lib/carotos-tepsi/__pycache__
+		python3 -m compileall -q --invalidation-mode checked-hash /usr/local/lib/carotos-tepsi || { echo "HATA: carotos-tepsi .pyc uretilemedi" >&2; exit 1; }
+		ls /usr/local/lib/carotos-tepsi/__pycache__/carotos_tepsi.cpython-*.pyc >/dev/null 2>&1 || { echo "HATA: carotos-tepsi .pyc yok" >&2; exit 1; }
+		# CPU: armbian-hardware-optimize bu dosyayi okur (ENABLE'a bakmaz). ondemand+408 MHz -> schedutil+1008 MHz
+		[ -f /etc/default/cpufrequtils ] || { echo "HATA: /etc/default/cpufrequtils yok" >&2; exit 1; }
+		sed -i 's/^GOVERNOR=.*/GOVERNOR=schedutil/; s/^MIN_SPEED=.*/MIN_SPEED=1008000/' /etc/default/cpufrequtils
+		grep -qx 'GOVERNOR=schedutil' /etc/default/cpufrequtils && grep -qx 'MIN_SPEED=1008000' /etc/default/cpufrequtils || { echo "HATA: cpufrequtils ayari yazilamadi" >&2; exit 1; }
+		# GPU firmware (armbian-firmware) yerinde olmali; firmware-realtek KURULMAZ (cakisir, bkz. preferences.d)
+		[ -f /usr/lib/firmware/arm/mali/arch10.8/mali_csffw.bin ] || { echo "HATA: Mali GPU firmware yok" >&2; exit 1; }
+		! dpkg -s firmware-realtek >/dev/null 2>&1 || { echo "HATA: firmware-realtek kurulu (armbian-firmware ile cakisir)" >&2; exit 1; }
+		# Realtek USB Bluetooth: armbian-firmware'de olmayan rtl_bt dosyalari overlay'den gelir
+		# (Debian firmware-realtek 20250410-2'den; paket KURULMAZ, cakisir). Bkz. /usr/share/doc/carotos-rtl-bt
+		for f in rtl8761bu_fw.bin rtl8761b_fw.bin rtl8821a_fw.bin rtl8852btu_fw.bin; do
+			[ -s "/usr/lib/firmware/rtl_bt/$f" ] || { echo "HATA: Realtek BT firmware yok: $f" >&2; exit 1; }
+		done
+		[ -f /usr/lib/firmware/arm/mali/arch10.8/mali_csffw.bin ] || { echo "HATA: Mali GPU firmware rtl_bt adiminda kayboldu" >&2; exit 1; }
 		command -v picom >/dev/null 2>&1 || { echo "HATA: picom kurulu degil" >&2; exit 1; }
 	fi
 

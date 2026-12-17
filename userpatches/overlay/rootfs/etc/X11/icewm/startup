@@ -32,7 +32,7 @@ if [ -x /usr/local/bin/carotos-kompozitor ]; then
 	/usr/local/bin/carotos-kompozitor baslat
 fi
 
-# Panel tepsisi: ag (nm-applet), ses ve Bluetooth (ikisi tek surec: carotos-tepsi).
+# Panel tepsisi: ag, ses ve Bluetooth tek surec (carotos-tepsi); ag icin eski nm-applet: panel.conf ag_nmapplet=1.
 # Hangisinin calisacagini ~/.config/carotos/panel.conf belirler (Panel Ayarlari > Tepsi simgeleri);
 # varsayilan: hepsi acik (Bluetooth simgesi yalniz bagdastirici takiliyken gorunur).
 # Yardimci yoksa eski davranis: yalniz nm-applet.

@@ -35,6 +35,7 @@ menu "Ayarlar" preferences-system {
 	prog "Ağ Bağlantıları" preferences-system-network nm-connection-editor
 	prog "Ses Düzeyi" carotos-tepsi-ses-yuksek /usr/local/bin/carotos-tepsi --ses-penceresi
 	prog "Bluetooth" carotos-tepsi-bt-acik /usr/local/bin/carotos-tepsi --bluetooth
+	prog "Ağ Bağlantıları" carotos-tepsi-ag-wifi-4 /usr/local/bin/carotos-tepsi --ag
 	prog "Sertifika Ekle (MEB)" application-certificate /usr/local/bin/carotos-sertifika-ekle --gui
 	separator
 	prog "Sistem Bilgisi" utilities-system-monitor /usr/local/bin/carotos-sistem-bilgisi

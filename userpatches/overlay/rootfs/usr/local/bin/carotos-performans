@@ -1,0 +1,46 @@
+#!/bin/sh
+# CarotOS-AUL performans ayarlari (carotos-performans.service, acilista bir kez; root).
+# Kart olcumu (2026-12-17): armbian-hardware-optimize /etc/default/cpufrequtils'i okuyup tum cekirdekleri
+# "ondemand" + 408 MHz yapiyordu; pencere surukleme sirasinda X'in calistigi A76 cekirdekleri 408-600 MHz'de
+# kaliyordu. Bu servis ondan SONRA calisir ve ayari kesinlestirir:
+#  - CPU: schedutil, alt frekans 1008 MHz (A55 ve A76; bosta ek tuketim kucuk).
+#  - GPU (Mali-G610, panthor devfreq): alt frekans 600 MHz. RK3588 GPU OPP tablosunda 300-600 MHz ayni
+#    gerilimde (675 mV); taban yukseltmek etkilesim basinda frekans tirmanma gecikmesini kaldirir.
+# Durum: carotos-performans durum
+CPU_MIN=1008000
+GPU_MIN=600000000
+
+durum() {
+	for p in /sys/devices/system/cpu/cpufreq/policy*; do
+		echo "$(basename "$p"): $(cat "$p/scaling_governor") min=$(cat "$p/scaling_min_freq") simdi=$(cat "$p/scaling_cur_freq")"
+	done
+	for g in /sys/class/devfreq/*; do
+		[ -e "$g" ] || { echo "GPU devfreq yok (GPU surucusu baglanmamis: carotos-grafik)"; break; }
+		echo "$(basename "$g"): $(cat "$g/governor") min=$(cat "$g/min_freq") simdi=$(cat "$g/cur_freq")"
+	done
+}
+
+case "${1:-uygula}" in
+	durum) durum; exit 0 ;;
+	uygula) ;;
+	*) echo "Kullanim: carotos-performans [uygula|durum]" >&2; exit 2 ;;
+esac
+
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+	[ -e "$p" ] || continue
+	grep -qw schedutil "$p/scaling_available_governors" && echo schedutil > "$p/scaling_governor"
+	echo "$CPU_MIN" > "$p/scaling_min_freq" 2>/dev/null
+done
+
+# panthor modulu cekirdekten sonra yuklenir: devfreq dugumunu 60 sn'ye kadar bekle.
+i=0
+while [ "$i" -lt 60 ]; do
+	G=$(ls -d /sys/class/devfreq/*.gpu 2>/dev/null | head -n 1)
+	[ -n "$G" ] && break
+	sleep 1; i=$((i + 1))
+done
+if [ -n "$G" ] && grep -qw "$GPU_MIN" "$G/available_frequencies" 2>/dev/null; then
+	echo "$GPU_MIN" > "$G/min_freq"
+fi
+durum
+exit 0

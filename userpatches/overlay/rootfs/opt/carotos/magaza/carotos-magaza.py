@@ -12,6 +12,8 @@ Bölümler:
   * Kurulu        — kataloğdan kurulu uygulamalar
   * Güncellemeler — güncellenebilir paketler; depoyu yenileme ve toplu güncelleme
   * Kategoriler   — her kategori ayrı bir liste
+  * Servisler     — Hafif Mod / Konfor Modu ve tek tek açılıp kapatılan, kurulabilen
+                    hizmetler (tanımlar: ortak/servisler.py)
   * Ayrıntı       — bir uygulamanın tam açıklaması, boyutu, lisansı, sitesi
 
 Yetki gereken işlemler (kur/kaldır/güncelle/yenile) `pkexec carotos-magaza-apt`
@@ -133,6 +135,57 @@ METIN = {
                     "a desktop grid and never overlap."},
     "w_canli": {"tr": "Canlı önizleme", "en": "Live preview"},
     "w_masaustune": {"tr": "Masaüstüne ekle", "en": "Add to desktop"},
+    "servis": {"tr": "Servisler", "en": "Services"},
+    "servis_alt": {"tr": "Hafif Mod, Konfor Modu ve isteğe bağlı hizmetler",
+                   "en": "Light Mode, Comfort Mode and optional services"},
+    "sv_yok": {"tr": "Servis tanımları (ortak/servisler.py) bu sistemde bulunamadı.",
+               "en": "Service definitions (ortak/servisler.py) are not installed."},
+    "sv_yukleniyor": {"tr": "Durumlar okunuyor…", "en": "Reading states…"},
+    "sv_mod_baslik": {"tr": "Çalışma modu", "en": "Working mode"},
+    "sv_mod_hafif": {"tr": "Hafif Mod", "en": "Light Mode"},
+    "sv_mod_konfor": {"tr": "Konfor Modu", "en": "Comfort Mode"},
+    "sv_mod_metin": {"tr": "CarotOS AUL, düşük bellekli kartlarda da çalışsın diye Hafif Mod'da gelir. Kartınızda "
+                           "4 GB ya da daha fazla RAM varsa Konfor Modu'nu öneririz.",
+                     "en": "CarotOS AUL ships in Light Mode so it also runs on boards with little memory. If your "
+                           "board has 4 GB of RAM or more, we recommend Comfort Mode."},
+    "sv_mod_icerik": {"tr": "Konfor Modu masaüstü simgelerini, duvar kâğıdını ve widget'ları açar (yaklaşık "
+                            "+{n} MB). Kompozitör ve tepsi simgeleri iki modda da açıktır. Kartınızda şu an "
+                            "{ram} RAM var.",
+                      "en": "Comfort Mode turns on desktop icons, the wallpaper and widgets (about +{n} MB). The "
+                            "compositor and tray icons are on in both modes. This board has {ram} of RAM."},
+    "sv_konfor_ac": {"tr": "Konfor Modu'nu aç (önerilen)", "en": "Turn on Comfort Mode (recommended)"},
+    "sv_hafif_don": {"tr": "Hafif Mod'a dön", "en": "Back to Light Mode"},
+    "sv_konfor_acildi": {"tr": "Konfor Modu açıldı: masaüstü simgeleri ve widget'lar geliyor.",
+                         "en": "Comfort Mode is on: desktop icons and widgets are coming up."},
+    "sv_hafif_acildi": {"tr": "Hafif Mod'a dönüldü: masaüstü simgeleri ve widget'lar kapatıldı "
+                              "(widget düzenin saklandı).",
+                        "en": "Back in Light Mode: desktop icons and widgets are off (your widget layout is kept)."},
+    "sv_acik": {"tr": "Açık", "en": "On"},
+    "sv_kapali": {"tr": "Kapalı", "en": "Off"},
+    "sv_kurulu_degil": {"tr": "Kurulu değil", "en": "Not installed"},
+    "sv_bilinmiyor": {"tr": "Bilinmiyor", "en": "Unknown"},
+    "sv_ac": {"tr": "Aç", "en": "Turn on"},
+    "sv_kapat": {"tr": "Kapat", "en": "Turn off"},
+    "sv_baslat": {"tr": "Başlat", "en": "Start"},
+    "sv_durdur": {"tr": "Durdur", "en": "Stop"},
+    "sv_kur": {"tr": "Kur", "en": "Install"},
+    "sv_ram": {"tr": "≈ {n} MB bellek", "en": "≈ {n} MB of memory"},
+    "sv_ram_olcum": {"tr": "ölçüldü", "en": "measured"},
+    "sv_ram_tahmin": {"tr": "tahmini", "en": "estimate"},
+    "sv_konfor_rozet": {"tr": "Konfor Modu", "en": "Comfort Mode"},
+    "sv_her_modda": {"tr": "İki modda da açık", "en": "On in both modes"},
+    "sv_ses": {"tr": "Ses", "en": "Volume"},
+    "sv_bt": {"tr": "Bluetooth", "en": "Bluetooth"},
+    "sv_ag": {"tr": "Ağ", "en": "Network"},
+    "sv_tamam_ac": {"tr": "{ad} açıldı.", "en": "{ad} is on."},
+    "sv_tamam_kapat": {"tr": "{ad} kapatıldı.", "en": "{ad} is off."},
+    "sv_hata": {"tr": "{ad} değiştirilemedi: {neden}", "en": "Couldn't change {ad}: {neden}"},
+    "sv_iptal": {"tr": "parola penceresi kapatıldı", "en": "the password prompt was closed"},
+    "sv_elle": {"tr": "Yetki aracı yok. Terminalde çalıştır: {komut}", "en": "No privilege tool. Run in a terminal: {komut}"},
+    "sv_kuruluyor": {"tr": "{ad} kuruluyor…", "en": "Installing {ad}…"},
+    "sv_kuruldu": {"tr": "{ad} kuruldu.", "en": "{ad} is installed."},
+    "sv_kurulamadi": {"tr": "{ad} kurulamadı; ayrıntılar işlem penceresinde.",
+                      "en": "{ad} could not be installed; see the progress window for details."},
     "bolum_kategoriler": {"tr": "Kategoriler", "en": "Categories"},
     "anasayfa": {"tr": "Anasayfa", "en": "Home"},
     "anasayfa_alt": {"tr": "Öne çıkan uygulamalar ve kategoriler",
@@ -1143,7 +1196,8 @@ class UygulamaSatiri(Gtk.Box):
 
 # --- Ana pencere ------------------------------------------------------------
 BOLUMLER = [
-    ("kesfet", [("anasayfa", "ev"), ("kurulu", "onay"), ("guncelleme", "indir"), ("widget", "pano")]),
+    ("kesfet", [("anasayfa", "ev"), ("kurulu", "onay"), ("guncelleme", "indir"), ("widget", "pano"),
+                ("servis", "ayar")]),
 ]
 
 
@@ -1189,6 +1243,9 @@ class MagazaPenceresi(Gtk.Window):
         self.connect("delete-event", self._kapanirken)
         self.connect("focus-in-event", lambda *_: self.aktif == "widget" and not self.arama and
                      GLib.timeout_add(300, self._widget_tazele) and False)
+        # Servis durumlari baska yerden (sihirbaz, carotos-mod) degismis olabilir
+        self.connect("focus-in-event", lambda *_: self.aktif == "servis" and not self.arama and
+                     not self.mesgul and GLib.timeout_add(300, self._servis_tazele) and False)
 
         bolumler = list(BOLUMLER) + [
             ("kategoriler", [(k["id"], KAT_IKON.get(k["id"], ("liste", "vurgu"))[0])
@@ -1246,7 +1303,7 @@ class MagazaPenceresi(Gtk.Window):
         self.kabuk.marka_ayarla(M("baslik"), M("marka_alt", s="v" + APP_VERSION))
         self.kabuk.bolum_metni("kesfet", M("bolum_kesfet"))
         self.kabuk.bolum_metni("kategoriler", M("bolum_kategoriler"))
-        for anahtar in ("anasayfa", "kurulu", "guncelleme", "widget"):
+        for anahtar in ("anasayfa", "kurulu", "guncelleme", "widget", "servis"):
             self.kabuk.menu_metni(anahtar, M(anahtar))
         for k in self.kategoriler:
             self.kabuk.menu_metni(k["id"], metin(k["ad"]))
@@ -1323,6 +1380,9 @@ class MagazaPenceresi(Gtk.Window):
         elif anahtar == "widget":
             self.kabuk.baslik_ayarla(M("widget"), M("widget_alt"))
             self.kabuk.icerik(self._widget_sayfasi())
+        elif anahtar == "servis":
+            self.kabuk.baslik_ayarla(M("servis"), M("servis_alt"))
+            self._servis_tazele()
         else:
             self.kabuk.baslik_ayarla(metin(self.kat_ad.get(anahtar, anahtar)), "")
             uyg = [u for u in self.uygulamalar if u.get("kategori") == anahtar]
@@ -1492,6 +1552,252 @@ class MagazaPenceresi(Gtk.Window):
         kimlik = GLib.timeout_add(1000, tik)
         p.connect("destroy", lambda *_: GLib.source_remove(kimlik))
         p.show_all()
+
+    # -- servisler (Hafif Mod / Konfor Modu) -----------------------------------
+    def _sv(self):
+        """ortak/servisler.py (yoksa None)."""
+        if getattr(self, "_sv_mod", None) is None:
+            try:
+                import servisler
+                self._sv_mod = servisler
+            except Exception:  # noqa: BLE001
+                self._sv_mod = False
+        return self._sv_mod or None
+
+    def _servis_tazele(self):
+        """Durumlar (dpkg/systemctl cagrilari) arka planda okunur; sayfa sonra kurulur."""
+        if self.aktif != "servis" or self.arama:
+            return False
+        sv = self._sv()
+        if sv is None:
+            self.kabuk.icerik(tema.bos_durum("ayar", M("sv_yok")))
+            return False
+        if getattr(self, "_sv_okunuyor", False):
+            self._sv_tekrar = True              # okuma bitince bir kez daha oku (arada degisiklik oldu)
+            return False
+        self._sv_okunuyor = True
+        self._sv_tekrar = False
+        onceki = getattr(self, "_sv_durumlar", None)
+        if onceki:
+            self.kabuk.icerik(self._servis_sayfasi(onceki))     # bekletmeden son bilinen durum
+        else:
+            self.kabuk.icerik(tema.bos_durum("yenile", M("sv_yukleniyor")))
+
+        def is_():
+            try:
+                d = {s["kimlik"]: sv.durum(s["kimlik"]) for s in sv.SERVISLER}
+                d["_tepsi"] = sv.tepsi_oku()
+                d["_mod"] = sv.mod_oku()
+            except Exception as exc:  # noqa: BLE001
+                print(f"[magaza] servis durumu okunamadi: {exc}", file=sys.stderr)
+                d = {}
+            GLib.idle_add(bitti, d)
+
+        def bitti(d):
+            self._sv_okunuyor = False
+            self._sv_durumlar = d
+            if self._sv_tekrar:
+                return self._servis_tazele()
+            if self.aktif == "servis" and not self.arama and self.detay_app is None:
+                self.kabuk.icerik(self._servis_sayfasi(d))
+            return False
+        threading.Thread(target=is_, daemon=True).start()
+        return False
+
+    @staticmethod
+    def _toplam_ram():
+        try:
+            with open("/proc/meminfo", encoding="ascii") as f:
+                kb = int(f.readline().split()[1])
+            return "%.0f GB" % (kb / 1024.0 / 1024.0) if kb > 3 * 1024 * 1024 else "%d MB" % (kb // 1024)
+        except (OSError, ValueError, IndexError):
+            return "?"
+
+    def _servis_sayfasi(self, d):
+        sv = self._sv()
+        kutu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        if not d:
+            kutu.pack_start(tema.bos_durum("ayar", M("sv_yok")), True, True, 0)
+            return kutu
+        kutu.pack_start(self._mod_karti(sv, d.get("_mod", "hafif")), False, False, 0)
+        for grup, baslik, aciklama in sv.GRUPLAR:
+            kutu.pack_start(tema.etiket(metin(baslik), "buyuk-baslik"), False, False, 0)
+            kutu.pack_start(tema.etiket(metin(aciklama), "soluk", sar=True, genislik=110), False, False, 0)
+            fb = Gtk.FlowBox()
+            fb.set_selection_mode(Gtk.SelectionMode.NONE)
+            fb.set_homogeneous(True)
+            fb.set_min_children_per_line(1)
+            fb.set_max_children_per_line(3)
+            fb.set_column_spacing(14)
+            fb.set_row_spacing(14)
+            for s in sv.SERVISLER:
+                if s["grup"] == grup:
+                    fb.add(self._servis_karti(sv, s, d.get(s["kimlik"], "bilinmiyor"), d))
+            kutu.pack_start(fb, False, False, 0)
+        return kutu
+
+    def _mod_karti(self, sv, mod):
+        dis, ic = tema.kart(dolgu=16, aralik=10, siniflar="vurgulu")
+        konfor = mod == "konfor"
+        tema.kart_basligi(
+            ic, "%s: %s" % (M("sv_mod_baslik"), M("sv_mod_konfor" if konfor else "sv_mod_hafif")),
+            M("sv_mod_metin"),
+            tema.rozet(M("sv_mod_konfor" if konfor else "sv_mod_hafif"), "yesil" if konfor else "mavi"))
+        ic.pack_start(tema.etiket(M("sv_mod_icerik", n=sv.konfor_ram(), ram=self._toplam_ram()),
+                                  "kart-alt", sar=True, genislik=110), False, False, 0)
+        satir = Gtk.Box(spacing=8)
+        if konfor:
+            d = tema.dugme(M("sv_hafif_don"), None, self._mod_degistir, "hafif")
+        else:
+            d = tema.dugme(M("sv_konfor_ac"), "ana", self._mod_degistir, "konfor")
+        satir.pack_start(d, False, False, 0)
+        ic.pack_start(satir, False, False, 0)
+        return dis
+
+    def _servis_karti(self, sv, s, durum, d):
+        dis, ic = tema.kart(dolgu=14, aralik=8)
+        dis.set_size_request(300, -1)
+        renk = {"acik": "yesil", "kapali": "gri", "kurulu_degil": "gri", "bilinmiyor": "sari"}.get(durum, "sari")
+        ust = Gtk.Box(spacing=10)
+        ust.pack_start(tema.ikon_kutusu(s.get("ikon", "ayar"), "vurgu", 30), False, False, 0)
+        ust.pack_start(tema.etiket(metin(s["ad"]), "kart-baslik", sar=True, genislik=26), True, True, 0)
+        ust.pack_end(tema.rozet(M("sv_" + durum), renk), False, False, 0)
+        ic.pack_start(ust, False, False, 0)
+        ac = tema.etiket(metin(s["aciklama"]), "kart-alt", sar=True, genislik=40)
+        ic.pack_start(ac, False, False, 0)
+        if s.get("not"):
+            k, e = tema.not_kutusu(metin(s["not"]), "uyari")
+            e.set_max_width_chars(40)
+            ic.pack_start(k, False, False, 0)
+        bilgi = Gtk.Box(spacing=6)
+        bilgi.pack_start(tema.etiket("%s · %s" % (M("sv_ram", n=s["ram"]),
+                                                  M("sv_ram_" + s.get("ram_kaynak", "tahmin"))), "silik"),
+                         False, False, 0)
+        if s.get("her_modda"):
+            bilgi.pack_end(tema.rozet(M("sv_her_modda"), "mavi"), False, False, 0)
+        elif s.get("konfor"):
+            bilgi.pack_end(tema.rozet(M("sv_konfor_rozet"), "vurgu"), False, False, 0)
+        ic.pack_start(bilgi, False, False, 0)
+
+        satir = Gtk.Box(spacing=8)
+        k = s["kimlik"]
+        if k == "tepsi":
+            tepsi = d.get("_tepsi", {})
+            for anahtar, ad in (("ses", "sv_ses"), ("bluetooth", "sv_bt"), ("ag", "sv_ag")):
+                sw = Gtk.Switch()
+                sw.set_active(bool(tepsi.get(anahtar, True)))
+                sw.set_valign(Gtk.Align.CENTER)
+                sw.connect("notify::active", lambda w, _p, a=anahtar: self._tepsi_degis(a, w.get_active()))
+                satir.pack_start(tema.etiket(M(ad), "soluk"), False, False, 0)
+                satir.pack_start(sw, False, False, 0)
+        elif durum == "kurulu_degil":
+            if s["tur"] == "paket":
+                kur = tema.dugme(M("sv_kur"), "ana", self._servis_kur, k)
+                kur.set_sensitive(self.mesgul is None)
+                satir.pack_end(kur, False, False, 0)
+        else:
+            yalniz = s.get("yalniz_baslat")
+            ac_m, kapat_m = ("sv_baslat", "sv_durdur") if yalniz else ("sv_ac", "sv_kapat")
+            if durum in ("kapali", "bilinmiyor"):
+                b = tema.dugme(M(ac_m), "ana", self._servis_degis, k, True)
+                b.set_sensitive(self.mesgul is None)
+                satir.pack_end(b, False, False, 0)
+            if durum in ("acik", "bilinmiyor"):
+                b = tema.dugme(M(kapat_m), None, self._servis_degis, k, False)
+                b.set_sensitive(self.mesgul is None)
+                satir.pack_end(b, False, False, 0)
+        ic.pack_end(satir, False, False, 0)
+        return dis
+
+    def _mod_degistir(self, mod):
+        sv = self._sv()
+        if sv is None:
+            return
+        try:
+            sv.mod_uygula(mod)
+        except Exception as exc:  # noqa: BLE001
+            self.kabuk.bildir(str(exc), "hata")
+            return
+        self.kabuk.bildir(M("sv_konfor_acildi" if mod == "konfor" else "sv_hafif_acildi"), "basari", 8)
+        GLib.timeout_add(600, self._servis_tazele)
+
+    def _tepsi_degis(self, anahtar, acik):
+        sv = self._sv()
+        if sv is not None:
+            sv.tepsi_ayarla({anahtar: acik})
+            GLib.timeout_add(400, self._servis_tazele)
+
+    def _servis_degis(self, kimlik, acik):
+        sv = self._sv()
+        if sv is None:
+            return
+        s = sv.SERVIS[kimlik]
+        ad = metin(s["ad"])
+        if s["tur"] == "yerel":
+            sv.yerel_ayarla(kimlik, acik)
+            self.kabuk.bildir(M("sv_tamam_ac" if acik else "sv_tamam_kapat", ad=ad), "basari")
+            GLib.timeout_add(400, self._servis_tazele)
+            return
+        if self.mesgul:
+            self._mesgul_uyar()
+            return
+        if sv.sistem_komutu(kimlik, acik) is None:
+            self.kabuk.bildir(M("sv_elle", komut=sv.elle_komut(kimlik, acik)), "hata", 15)
+            return
+        self._mesgul_ayarla("servis:" + kimlik)
+        self._servis_tazele()                       # dugmeler pasif gorunsun
+
+        def is_():
+            ok, cikti = sv.sistem_ayarla(kimlik, acik)
+            GLib.idle_add(bitti, ok, cikti)
+
+        def bitti(ok, cikti):
+            self._mesgul_ayarla(None)
+            if ok:
+                self.kabuk.bildir(M("sv_tamam_ac" if acik else "sv_tamam_kapat", ad=ad), "basari")
+            else:
+                satirlar = [x for x in (cikti or "").strip().splitlines() if x.strip()]
+                iptal = not satirlar or any("dismissed" in x or "Not authorized" in x for x in satirlar)
+                neden = M("sv_iptal") if iptal else satirlar[-1][:160]
+                self.kabuk.bildir(M("sv_hata", ad=ad, neden=neden), "hata", 10)
+            self._servis_tazele()
+            return False
+        threading.Thread(target=is_, daemon=True).start()
+
+    def _servis_kur(self, kimlik):
+        """Paket servisini Magaza'nin kurulum yoluyla (pkexec apt-get / carotos-magaza-apt) kurar.
+        Debian paketleri hizmetlerini kurulumda etkinlestirir ve baslatir (bluealsa, cups, fail2ban)."""
+        sv = self._sv()
+        if sv is None:
+            return
+        if self.mesgul:
+            self._mesgul_uyar()
+            return
+        s = sv.SERVIS[kimlik]
+        ad = metin(s["ad"])
+        paketler = sv.kur_paketleri(kimlik)
+        try:
+            komut = apt_komutu("install", *paketler, izinli=sv.PAKET_IZINLI)
+        except ValueError as exc:
+            print(f"[magaza] {exc}", file=sys.stderr)
+            return
+        if komut is None:
+            self._pkexec_yok("install", " ".join(paketler))
+            return
+        self._mesgul_ayarla("install:" + kimlik)
+
+        def bitince(_basarili):
+            def oku_bitti(kurulu):
+                self.kurulu = kurulu
+                self._mesgul_ayarla(None)
+                tamam = all(p in kurulu for p in paketler)
+                self.kabuk.bildir(M("sv_kuruldu" if tamam else "sv_kurulamadi", ad=ad),
+                                  "basari" if tamam else "hata", 8)
+                if self.aktif == "servis":
+                    self._servis_tazele()
+                return False
+            self._kurulu_oku(oku_bitti)
+        self._islem_baslat(M("sv_kuruluyor", ad=ad), komut, bitince, eylem="install", paketler=paketler)
 
     # -- sayfa parçaları -----------------------------------------------------
     def _liste_sayfasi(self, uygulamalar, bos_parca=None):
@@ -2185,11 +2491,15 @@ class MagazaUygulamasi(Gtk.Application):
             paketi_ac(self.pencere, ad)
             if "--widget" in argv:
                 GLib.timeout_add(300, lambda: self.pencere.kabuk.sec("widget") and False)
+            if "--servis" in argv:
+                GLib.timeout_add(300, lambda: self.pencere.kabuk.sec("servis") and False)
         else:
             # islem surse de gezinme serbesttir (islem penceresi modal degil)
             paketi_ac(self.pencere, ad, gecikme=0)
             if "--widget" in argv:
                 self.pencere.kabuk.sec("widget")
+            if "--servis" in argv:
+                self.pencere.kabuk.sec("servis")
             self.pencere.deiconify()
             self.pencere.present()
         return 0

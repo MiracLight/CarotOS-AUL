@@ -1,0 +1,7 @@
+# CarotOS-AUL kullanici IceWM gecersiz kilmalari (~/.config/icewm/prefoverride)
+# Varsayilan Hafif Mod'da masaustu (PCManFM) kapali gelir; duvar kagidini icewmbg cizer.
+# IceWM kullanici dosyasi varken /etc/X11/icewm/prefoverride'i okumaz: oradaki yedek renk burada da var.
+# Duvar kagidi secimi (Karsilama Sihirbazi) ve Konfor/Hafif gecisi bu satirlari gunceller.
+DesktopBackgroundImage="/usr/share/carotos-aul/wallpaper/carotos-aul-1920x1080.jpg"
+DesktopBackgroundScaled=1
+DesktopBackgroundColor="rgb:00/12/39"

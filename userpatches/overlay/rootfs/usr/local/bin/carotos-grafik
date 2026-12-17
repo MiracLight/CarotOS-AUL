@@ -3,7 +3,7 @@
 #
 #   carotos-grafik [durum]   -> secili modu, GPU surucusunu ve son oturumda ne kullanildigini gosterir
 #   carotos-grafik otomatik  -> (varsayilan) Mali-G610 GPU surucusu (panthor) hazirsa GPU, degilse islemci
-#   carotos-grafik gpu       -> her zaman GPU (Xorg glamor + picom glx)
+#   carotos-grafik gpu       -> her zaman GPU (Xorg glamor; picom xrender GPU uzerinden)
 #   carotos-grafik cpu       -> her zaman islemci (guvenli mod; AccelMethod none + picom xrender)
 #
 # Secim /etc/carotos/grafik dosyasina yazilir; bir sonraki oturumda (cikis/giris ya da yeniden baslatma)
@@ -37,7 +37,13 @@ durum() {
 	local ev; ev=$(kullanici_evi)
 	echo "Secim            : $(secim_oku)   ($SECIM; degistirmek: sudo carotos-grafik otomatik|gpu|cpu)"
 	if panthor_hazir; then echo "GPU surucusu     : panthor hazir ($(ls /dev/dri/renderD* 2>/dev/null | tr '\n' ' '))"
-	else echo "GPU surucusu     : panthor HAZIR DEGIL (otomatik modda islemci kullanilir)"; fi
+	else
+		echo "GPU surucusu     : panthor HAZIR DEGIL (otomatik modda islemci kullanilir)"
+		if [ ! -e /lib/firmware/arm/mali/arch10.8/mali_csffw.bin ]; then
+			echo "SEBEP            : GPU firmware'i yok (/lib/firmware/arm/mali/arch10.8/mali_csffw.bin)."
+			echo "                   armbian-firmware paketi kaldirilmis olabilir. Geri yukle: sudo apt install armbian-firmware"
+		fi
+	fi
 	[ -e "$ev/.local/state/carotos-gpu-basarisiz" ] && \
 		echo "UYARI            : GPU ile oturum bir kez acilamadi; bu kullanici icin GPU kapali. Yeniden denemek: rm ~/.local/state/carotos-gpu-basarisiz"
 	local g="$ev/.local/share/xorg/Xorg.0.log"
@@ -51,6 +57,7 @@ durum() {
 	fi
 	local p; p=$(pgrep -a -x picom 2>/dev/null | head -1)
 	echo "Kompozitor       : ${p:-calismiyor}"
+	[ -n "$p" ] && echo "                   (xrender; glamor ACIK ise birlestirme de GPU'da yapilir)"
 }
 
 yaz() {

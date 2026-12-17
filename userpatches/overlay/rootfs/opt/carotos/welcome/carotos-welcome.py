@@ -166,6 +166,7 @@ PAGES = [
             "en": "A lightweight Linux for ARM boards, built for cybersecurity education",
         },
         "body": [
+            ("konfor", None),           # Konfor Modu karti: ilk ekranda, kaydirmadan gorunsun
             ("p", {
                 "tr": "Bu kısa tanıtım, sisteminizi tanımanıza yardımcı olur. "
                       "Linux'u ilk kez kullanıyorsanız buradaki sayfalar "
@@ -1240,6 +1241,29 @@ AUL_TEXTS = {
 
 
 # Kisisellestirme sayfasi metinleri
+# Hafif Mod / Konfor Modu (tanimlar ve islemler: ortak/servisler.py; Magaza > Servisler ayni modulu kullanir)
+MOD_TEXTS = {
+    "mod_baslik": {"tr": "Konfor Modu", "en": "Comfort Mode"},
+    "mod_gerekce": {"tr": "CarotOS AUL, düşük bellekli kartlarda da çalışsın diye Hafif Mod'da gelir. Kartınızda "
+                          "4 GB ya da daha fazla RAM varsa Konfor Modu'nu öneririz.",
+                    "en": "CarotOS AUL ships in Light Mode so it also runs on boards with little memory. If your "
+                          "board has 4 GB of RAM or more, we recommend Comfort Mode."},
+    "mod_icerik": {"tr": "Masaüstü simgeleri, duvar kâğıdı ve widget'lar açılır: yaklaşık +{n} MB bellek. "
+                         "Bu kartta {ram} RAM var.",
+                   "en": "Turns on desktop icons, the wallpaper and widgets: about +{n} MB of memory. "
+                         "This board has {ram} of RAM."},
+    "mod_ac": {"tr": "Konfor Modu'nu aç (önerilen)", "en": "Turn on Comfort Mode (recommended)"},
+    "mod_ac_kisa": {"tr": "Konfor Modu'nu aç", "en": "Turn on Comfort Mode"},
+    "mod_hafif_don": {"tr": "Hafif Mod'a dön", "en": "Back to Light Mode"},
+    "mod_su_an_hafif": {"tr": "Şu an: Hafif Mod (en az bellek)", "en": "Now: Light Mode (least memory)"},
+    "mod_su_an_konfor": {"tr": "Şu an: Konfor Modu ✓", "en": "Now: Comfort Mode ✓"},
+    "mod_servisler": {"tr": "Tek tek yönet (Mağaza › Servisler)", "en": "Manage one by one (Store › Services)"},
+    "mod_not": {"tr": "Kompozitör (akıcı pencere hareketi) ve tepsi simgeleri iki modda da açıktır.",
+                "en": "The compositor (smooth window movement) and tray icons are on in both modes."},
+    "ks_grup_mod": {"tr": "Çalışma modu", "en": "Working mode"},
+    "ks_mod": {"tr": "Hafif Mod / Konfor Modu", "en": "Light Mode / Comfort Mode"},
+}
+
 KISISEL_TEXTS = {
     "window_title_ayarlar": {"tr": "Görünüm ve Kişiselleştirme", "en": "Appearance and Personalisation"},
     "ks_grup_panel": {"tr": "Görev çubuğu", "en": "Taskbar"},
@@ -1291,7 +1315,7 @@ KISISEL_TEXTS = {
     "ks_bt_yok": {"tr": "Bağdaştırıcı yokken de göster", "en": "Show even without an adapter"},
     "ks_bt_yok_alt": {"tr": "Bluetooth simgesi, bağdaştırıcı takılı değilken de panelde durur.",
                       "en": "Keeps the Bluetooth icon on the panel even when no adapter is plugged in."},
-    "ks_tepsi_not": {"tr": "Ses ve Bluetooth simgeleri tek bir küçük programdır (yaklaşık 25 MB bellek); ikisi de kapalıysa hiç çalışmaz.",
+    "ks_tepsi_not": {"tr": "Ağ, ses ve Bluetooth simgeleri tek bir küçük programdır (yaklaşık 20 MB bellek); üçü de kapalıysa hiç çalışmaz.",
                      "en": "The volume and Bluetooth icons are one small program (about 25 MB of memory); it does not run when both are off."},
     "ks_ag": {"tr": "Ağ ve Wi‑Fi", "en": "Network and Wi‑Fi"},
     "ks_ag_alt": {"tr": "Wi‑Fi seçimi ve bağlantı durumu.", "en": "Wi‑Fi selection and connection status."},
@@ -1371,6 +1395,7 @@ UI.update(OTURUM_TEXTS)
 UI.update(PICK_TEXTS)
 UI.update(AUL_TEXTS)
 UI.update(KISISEL_TEXTS)
+UI.update(MOD_TEXTS)
 
 # tr/en sozlukleri her dil icin yedekli olur (eksik ceviri Ingilizceye duser)
 UI = dil.zenginlestir(UI)
@@ -1893,7 +1918,7 @@ TEPSI_ANAHTARLARI = {"tepsi_ses": "ses", "tepsi_bt": "bluetooth", "tepsi_bt_yok"
                      "tepsi_ag": "ag"}
 # Ses ve Bluetooth tek surec (/usr/local/bin/carotos-tepsi); panel.conf degisince kendisi gunceller.
 TEPSI_PROGRAMLARI = {"tepsi_ses": "carotos-tepsi", "tepsi_bt": "carotos-tepsi", "tepsi_bt_yok": "carotos-tepsi",
-                     "tepsi_ag": "nm-applet"}
+                     "tepsi_ag": "carotos-tepsi"}
 MASAUSTU_OGELERI = ("masaustu_dosyalar", "masaustu_cop", "masaustu_surucu", "yazi_buyuk")
 # Bastaki/sondaki bosluk saatin iki yanina pay birakir (sag kenara yapisik saat bazi ekranlarda
 # tasma/overscan ile kesiliyordu; IceWM'in kendi saat menusundeki bicimler de " %c " gibi boslukludur).
@@ -3346,6 +3371,10 @@ class WelcomeWindow(Gtk.Window):
         boyut_secim = self._segment([(b, str(b)) for b in PANEL_BOYUTLARI], k.get("panel_boyut"),
                                     lambda deger: self._kisisel_degis("panel_boyut", deger))
 
+        # --- Calisma modu (Hafif / Konfor): hemen uygulanir, "uygula" beklemez ---
+        mod_blogu = self.build_mod_blogu(kart=False)
+        if mod_blogu is not None:
+            self._ayar_grubu(outer, UI["ks_grup_mod"][L], [mod_blogu])
         # --- Gorev cubugu ---
         self._ayar_grubu(outer, UI["ks_grup_panel"][L], [
             self._ayar_satiri(UI["ks_panel_konum"][L], UI["ks_panel_konum_alt"][L],
@@ -3431,8 +3460,127 @@ class WelcomeWindow(Gtk.Window):
         self._kisisel_durum_yaz()
         return scroller
 
+    # -- Hafif Mod / Konfor Modu -----------------------------------------
+    @staticmethod
+    def _servisler():
+        """ortak/servisler.py (yoksa None: mod blogu gosterilmez)."""
+        try:
+            import servisler
+            return servisler
+        except Exception as exc:  # noqa: BLE001
+            print("carotos-welcome: servisler yuklenemedi:", exc, file=sys.stderr)
+            return None
+
+    @staticmethod
+    def _toplam_ram():
+        try:
+            with open("/proc/meminfo", encoding="ascii") as f:
+                kb = int(f.readline().split()[1])
+            return "%.0f GB" % (kb / 1048576.0) if kb > 3 * 1048576 else "%d MB" % (kb // 1024)
+        except (OSError, ValueError, IndexError):
+            return "?"
+
+    def build_mod_blogu(self, kart=True):
+        """Konfor Modu karti: gerekce, yaklasik RAM bedeli, buyuk 'Konfor Modu'nu ac' dugmesi; Konfor'dayken
+        'Hafif Mod'a don'. Secim HEMEN uygulanir (oturum yeniden baslamaz). kart=False: Kisisellestir
+        sayfasindaki ayar grubunun icine konan cercevesiz surum."""
+        sv = self._servisler()
+        if sv is None:
+            return None
+        L = self.lang
+        ic = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        if kart:
+            ic.get_style_context().add_class("action-card")
+            ic.set_halign(Gtk.Align.CENTER)
+            ic.set_size_request(self.CARD_WIDTH, -1)
+        else:
+            ic.set_margin_top(11)
+            ic.set_margin_bottom(11)
+        ust = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        baslik = Gtk.Label(label=UI["mod_baslik"][L], xalign=0.0)
+        baslik.get_style_context().add_class("action-title" if kart else "pick-title")
+        ust.pack_start(baslik, False, False, 0)
+        durum = Gtk.Label(xalign=1.0)
+        durum.get_style_context().add_class("pick-sub")
+        ust.pack_end(durum, False, False, 0)
+        ic.pack_start(ust, False, False, 0)
+        for anahtar in ("mod_gerekce", "mod_icerik", "mod_not"):
+            m = UI[anahtar][L]
+            if anahtar == "mod_icerik":
+                m = m.format(n=sv.konfor_ram(), ram=self._toplam_ram())
+            e = Gtk.Label(label=m, xalign=0.0)
+            e.set_line_wrap(True)
+            e.set_max_width_chars(62)
+            e.get_style_context().add_class("action-sub" if (kart and anahtar == "mod_gerekce") else "pick-sub")
+            ic.pack_start(e, False, False, 0)
+        satir = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        satir.set_margin_top(4)
+        dugme = Gtk.Button()
+        dugme.connect("realize", self._el_isaretci_yap)
+        satir.pack_start(dugme, False, False, 0)
+        servis = Gtk.LinkButton(uri="", label=UI["mod_servisler"][L])
+        servis.connect("activate-link", lambda *_: self._servis_magazasi() or True)
+        satir.pack_end(servis, False, False, 0)
+        ic.pack_start(satir, False, False, 0)
+
+        def guncelle():
+            konfor = sv.mod_oku() == "konfor"
+            durum.set_text(UI["mod_su_an_konfor" if konfor else "mod_su_an_hafif"][self.lang])
+            dugme.set_label(UI["mod_hafif_don" if konfor else ("mod_ac" if kart else "mod_ac_kisa")][self.lang])
+            ctx = dugme.get_style_context()
+            if konfor:
+                ctx.remove_class("suggested-action")
+                ctx.remove_class("mod-dugme")
+            else:
+                ctx.add_class("suggested-action")
+                ctx.add_class("mod-dugme")
+            dugme._mod = "hafif" if konfor else "konfor"
+        dugme.connect("clicked", lambda d: self._mod_sec(d._mod))
+        if not hasattr(self, "_mod_guncelleyiciler"):
+            self._mod_guncelleyiciler = []
+        self._mod_guncelleyiciler.append(guncelle)
+        ic.connect("destroy", lambda *_: guncelle in self._mod_guncelleyiciler and
+                   self._mod_guncelleyiciler.remove(guncelle))
+        guncelle()
+        return ic
+
+    def _mod_sec(self, mod):
+        """Modu hemen uygular; Kisisellestir sayfasinin bekleyen durumunu da esler (Bitir geri almasin)."""
+        sv = self._servisler()
+        if sv is None:
+            return
+        try:
+            sv.mod_uygula(mod)
+        except Exception as exc:  # noqa: BLE001
+            print("carotos-welcome: mod uygulanamadi:", exc, file=sys.stderr)
+        try:
+            gercek = read_kisisellestirme()
+        except Exception:  # noqa: BLE001
+            gercek = {}
+        for ad in ("masaustu_acik", "kompozitor", "tepsi_ses", "tepsi_bt", "tepsi_ag"):
+            if ad in gercek:
+                self.kisisel[ad] = gercek[ad]
+                self._kisisel_ilk[ad] = gercek[ad]
+                w = self.kisisel_widgetlar.get(ad)
+                if isinstance(w, Gtk.Switch) and w.get_active() != gercek[ad]:
+                    w.set_active(gercek[ad])         # _kisisel_degis esit degerde hicbir sey yapmaz
+        self._kisisel_duyarlilik()
+        for g in list(getattr(self, "_mod_guncelleyiciler", [])):
+            g()
+
+    def _servis_magazasi(self):
+        """Magaza'yi Servisler sekmesinde acar."""
+        import subprocess
+        try:
+            subprocess.Popen([sys.executable, "-I", "/opt/carotos/magaza/carotos-magaza.py", "--servis"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        except OSError:
+            pass
+
     def _widget_magazasi(self):
         """Magaza'yi Widget'lar sekmesinde acar."""
+        import subprocess
         try:
             subprocess.Popen([sys.executable, "-I", "/opt/carotos/magaza/carotos-magaza.py", "--widget"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -3845,6 +3993,8 @@ class WelcomeWindow(Gtk.Window):
     def build_block(self, kind, payload):
         if kind == "hub":
             return self.build_hub_block()
+        if kind == "konfor":
+            return self.build_mod_blogu()
         if kind == "p":
             label = Gtk.Label(label=payload[self.lang], xalign=0.0)
             label.set_line_wrap(True)
@@ -4463,6 +4613,7 @@ class WelcomeWindow(Gtk.Window):
 
         button {{ padding: 7px 22px; }}
         button.secim {{ padding: 5px 16px; }}
+        button.mod-dugme {{ padding: 11px 28px; font-size: 108%; }}
         switch slider {{ background-image: none; background-color: #ffffff; min-width: 20px; min-height: 20px; }}
         checkbutton label {{ color: {p['soluk']}; font-size: 94%; }}
         """

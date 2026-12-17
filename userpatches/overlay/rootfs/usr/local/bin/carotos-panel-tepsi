@@ -5,12 +5,13 @@
 #   bluetooth=1             carotos-tepsi: Bluetooth simgesi             varsayilan ACIK
 #                           (USB Bluetooth bagdastiricisi takili degilse simge gorunmez)
 #   bluetooth_yok_goster=0  bagdastirici yokken de Bluetooth simgesini goster
-#   ag=1                    nm-applet (Wi-Fi / ag durumu)                varsayilan ACIK
-# Ses ve Bluetooth TEK surectir (carotos-tepsi): ikisi de kapaliysa calismaz; calisirken panel.conf
-# degisikliklerini kendisi izler (simgeyi gizler/gosterir, ikisi de kapaninca kendiliginden cikar).
+#   ag=1                    ag / Wi-Fi simgesi                           varsayilan ACIK
+#   ag_nmapplet=0           geri donus: 1 ise ag simgesini eski nm-applet gosterir (~35 MB), carotos-tepsi gostermez
+# Ses, Bluetooth ve ag TEK surectir (carotos-tepsi): ucu de kapaliysa (ag_nmapplet=1 iken ag sayilmaz) calismaz;
+# calisirken panel.conf degisikliklerini kendisi izler (simgeyi gizler/gosterir, hepsi kapaninca kendiliginden cikar).
 # Tekrar tekrar calistirilabilir: calisani yeniden baslatmaz, kapaliysa durdurur.
 # Cagiranlar: /etc/X11/icewm/startup (oturum acilisi), carotos-welcome (ayar degisince).
-# Program kurulu degilse o oge sessizce atlanir.
+# Program kurulu degilse o oge sessizce atlanir (carotos-tepsi yoksa ag icin nm-applet kullanilir).
 
 AYAR="${XDG_CONFIG_HOME:-$HOME/.config}/carotos/panel.conf"
 UID_="$(id -u)"
@@ -36,10 +37,21 @@ esle() { # istenen(0/1) surec_adi komut...
 	return 0
 }
 
-esle "$(deger ag 1)" nm-applet nm-applet
+SES=$(deger ses 1); BT=$(deger bluetooth 1); AG=$(deger ag 1); NMAPPLET=$(deger ag_nmapplet 0)
+[ -x "$TEPSI" ] || NMAPPLET=1           # carotos-tepsi yoksa ag simgesi icin eski yol
 
-# Ses + Bluetooth: carotos-tepsi
-if [ "$(deger ses 1)" = 1 ] || [ "$(deger bluetooth 1)" = 1 ]; then
+# Ag: carotos-tepsi (varsayilan) ya da geri donus olarak nm-applet. Kullanilmayan nm-applet (eski oturumdan
+# kalmis ya da ayar degismis) durdurulur: iki ag simgesi ve iki parola ajani olmasin.
+if [ "$AG" = 1 ] && [ "$NMAPPLET" = 1 ]; then
+	esle 1 nm-applet nm-applet
+	AG_TEPSI=0
+else
+	esle 0 nm-applet nm-applet
+	AG_TEPSI=$AG
+fi
+
+# Ses + Bluetooth + ag: carotos-tepsi
+if [ "$SES" = 1 ] || [ "$BT" = 1 ] || [ "$AG_TEPSI" = 1 ]; then
 	if [ -x "$TEPSI" ] && ! pgrep -u "$UID_" -f "$TEPSI_DESEN" >/dev/null 2>&1; then
 		"$TEPSI" --tepsi >/dev/null 2>&1 &
 	fi

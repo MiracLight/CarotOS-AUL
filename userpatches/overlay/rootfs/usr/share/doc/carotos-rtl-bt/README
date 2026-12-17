@@ -1,0 +1,4 @@
+Realtek USB Bluetooth firmware dosyalari (/usr/lib/firmware/rtl_bt).
+Kaynak: Debian trixie firmware-realtek 20250410-2 (non-free-firmware), yalniz armbian-firmware'de
+olmayan dosyalar. Paket KURULMAZ: armbian-firmware ile cakisir (bkz. /etc/apt/preferences.d/carotos-firmware).
+Lisans: copyright dosyasi.

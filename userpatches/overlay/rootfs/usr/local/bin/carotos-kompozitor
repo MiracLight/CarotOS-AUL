@@ -1,6 +1,6 @@
 #!/bin/sh
 # carotos-kompozitor: picom'u ekran cizim moduna uygun arka uctla baslatir/durdurur.
-#   carotos-kompozitor [baslat]  -> Xorg glamor gercek GPU'da calisiyorsa picom glx (GPU), degilse xrender
+#   carotos-kompozitor [baslat]  -> picom xrender (glamor acikken Xorg bunu GPU'da cizer)
 #   carotos-kompozitor durdur
 #   carotos-kompozitor durum
 # Kullanici kompozitoru kapattiysa (~/.config/carotos/kompozitor-kapali) "baslat" hicbir sey yapmaz.
@@ -30,7 +30,11 @@ case "${1:-baslat}" in
 		[ -e "$BAYRAK" ] && exit 0
 		command -v picom >/dev/null 2>&1 || exit 0
 		calisiyor && exit 0
-		if gpu_hazir; then
+		# picom glx/egl arka ucu OpenGL 3.3 (GLSL 330) ister; Mali-G610 (Mesa panfrost) 3.1 sunar,
+		# kartta "GLSL 3.30 is not supported" ile acilmiyor (2026-12-17). Surum zorlamayla acilsa da
+		# xrender'dan 11 kat yavas olculdu. glamor acikken xrender zaten GPU'da cizilir: hep xrender.
+		# Yine de denemek isteyen: CAROTOS_PICOM_GLX=1
+		if [ "${CAROTOS_PICOM_GLX:-0}" = 1 ] && gpu_hazir; then
 			buyuk picom --config /etc/xdg/picom/carotos-gpu.conf -b >/dev/null 2>&1
 			sleep 1
 			calisiyor && exit 0

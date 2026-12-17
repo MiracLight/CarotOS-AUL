@@ -1,0 +1,12 @@
+[Unit]
+Description=CarotOS performans ayarlari (CPU schedutil + 1008 MHz taban, GPU 600 MHz taban)
+After=armbian-hardware-optimize.service systemd-modules-load.service
+Wants=armbian-hardware-optimize.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/carotos-performans uygula
+
+[Install]
+WantedBy=multi-user.target
