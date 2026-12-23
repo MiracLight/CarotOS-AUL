@@ -16,10 +16,14 @@ Kipler:
 
 Ses: yalniz ALSA. amixer/aplay alt surecleri (LC_ALL=C, zaman asimli, ana donguyu bloklamaz).
   Kart listesi /proc/asound/cards'tan okunur (USB ses karti takilip cikarilinca liste yenilenir).
-  Cikis secimi ~/.asoundrc icinde isaretli bir blokla yapilir: defaults.pcm.card "KART_KIMLIGI"
-  (numara degil kimlik: USB kart takilinca numaralar kayabilir). Secilen kart cikarilirsa blok kaldirilir
-  (sistem varsayilanina donulur), geri takilinca yeniden yazilir. Dosyada elle yazilmis bir varsayilan
-  varsa hicbir sey yazilmaz.
+  Cikis secimi: ~/.asoundrc icindeki isaretli blok "default" aygitini ~/.config/carotos/ses-cikisi.conf
+  dosyasina yonlendirir (@func refer + file). ALSA ~/.asoundrc'yi surec basina BIR KEZ okur, ama bu dosyayi
+  her aygit acilisinda okur: acik duran program (Firefox) yeniden baslatilmadan yeni cikisi kullanir.
+  Secilen kart cikarilirsa sistem varsayilanina donulur. ~/.asoundrc'de elle yazilmis bir varsayilan varsa
+  hicbir sey yazilmaz.
+  Bluetooth kulaklik/hoparlor: BlueALSA (bluealsa.service, yalniz bagdastirici takiliyken calisir). Baglaninca
+  ses kendiliginden kulakliga gecer, kopunca kablolu cikisa doner; kullanici bagliyken baska cikis secerse
+  o baglanti boyunca secimine uyulur (durum dosyasi: bt_haric).
   Donanim ses duzeyi olmayan cikis (HDMI) icin istege bagli ALSA softvol: blok yazildiktan sonra 1 sn sessiz
   deneme calinir; basarisizsa blok aninda geri alinir (ses cikisi bozuk birakilmaz).
 Bluetooth: BlueZ'in D-Bus arayuzu (org.bluez; bluetoothctl de bunu kullanir), Gio ile, olay tabanli (yoklama
@@ -71,6 +75,7 @@ CFG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 PANEL_CONF = os.path.join(CFG, "carotos", "panel.conf")
 DURUM_DOSYASI = os.path.join(CFG, "carotos", "tepsi.json")
 ASOUNDRC = os.path.join(HOME, ".asoundrc")
+CIKIS = os.path.join(CFG, "carotos", "ses-cikisi.conf")     # etkin cikis (ALSA her aciliste okur)
 KILIT = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "carotos-tepsi-%d.kilit" % os.getuid())
 ISTEK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "carotos-tepsi-%d.istek" % os.getuid())
 PANEL_AYARLARI = ["/usr/bin/python3", "/opt/carotos/welcome/carotos-welcome.py", "--panel"]
@@ -272,11 +277,37 @@ def kartlari_oku(metin=None):
     return sonuc
 
 
+# ---- Bluetooth kulaklik/hoparlor (BlueALSA). Kart listesinde sanal kart gibi durur: {"bt": "AA:BB:..."}
+BT_YOL_RE = re.compile(r"/dev_((?:[0-9A-F]{2}_){5}[0-9A-F]{2})/a2dpsrc/sink$")
+
+
+def bt_karti(yol, ad=""):
+    """BlueALSA PCM yolu -> sanal kart; ses cikisi degilse None."""
+    m = BT_YOL_RE.search(yol)
+    if not m:
+        return None
+    mac = m.group(1).replace("_", ":")
+    return {"no": -1, "kimlik": "BT_" + m.group(1), "surucu": "bluealsa", "bt": mac, "uzun": "",
+            "ad": ad or "Bluetooth " + mac}
+
+
+def bt_kartlari_oku():
+    """GTK'siz kipler icin: bagli kulakliklar (bluealsa-cli). Hizmet yoksa bos liste."""
+    kod, cikti = komut(["bluealsa-cli", "-q", "list-pcms"], zaman=3)
+    return [k for k in (bt_karti(ln.strip()) for ln in cikti.splitlines()) if k] if kod == 0 else []
+
+
+def amixer_hedef(kart):
+    return ["-D", "bluealsa:DEV=" + kart["bt"]] if kart.get("bt") else ["-c", str(kart["no"])]
+
+
 def _hdmi_mi(k):
     return "hdmi" in " ".join((k["kimlik"], k["surucu"], k["ad"])).lower()
 
 
 def kart_adi(k, kartlar=()):
+    if k.get("bt"):
+        return k["ad"]
     metin = " ".join((k["kimlik"], k["surucu"], k["ad"], k["uzun"])).lower()
     if _hdmi_mi(k):
         ad = M("HDMI (ekran)", "HDMI (display)")
@@ -399,18 +430,9 @@ def blok_ayir(metin):
 
 
 def blok_karti(blok):
-    """Bloktaki kart kimligi (yorum satirindan)."""
+    """Bloktaki kart kimligi (yorum satirindan); secim yoksa None."""
     m = re.search(r"^# kart: (\S+)", blok or "", re.M)
-    return m.group(1) if m else None
-
-
-def blok_no(blok):
-    m = re.search(r"^defaults\.pcm\.card\s+(\d+)", blok or "", re.M)
-    return int(m.group(1)) if m else None
-
-
-def blokta_yazilim(blok):
-    return bool(blok) and "type softvol" in blok
+    return m.group(1) if m and m.group(1) != "-" else None
 
 
 def elle_ayar_var(disarisi):
@@ -423,20 +445,41 @@ def elle_ayar_var(disarisi):
 YAZILIM_KOLELERI = ("sysdefault:CARD=%d", "plughw:%d,0")
 
 
-def blok_uret(kart, yazilim=False, kole=0):
-    """NOT: defaults.pcm.card yalniz SAYI kabul eder (kimlik yazilirsa ALSA tum yapilandirmayi reddeder, hicbir
+def blok_uret(kart):
+    """~/.asoundrc blogu. kart None: kullanici secim yapmamis (ALSA varsayilan karti).
+    NOT: defaults.pcm.card yalniz SAYI kabul eder (kimlik yazilirsa ALSA tum yapilandirmayi reddeder, hicbir
     program ses cikaramaz; VM'deki gercek kartla denendi). Kimlik yorumda tutulur, kart numarasi degisince
     (USB kart takilinca) tepsi blogu yeniden yazar."""
-    no = int(kart["no"])
-    s = [BLOK_BAS, "# kart: %s" % kart["kimlik"], "defaults.pcm.card %d" % no, "defaults.ctl.card %d" % no]
-    if yazilim:
-        s += ["# Yazilim ses duzeyi (bu cikisin donanim ses duzeyi yok). Kapatmak: Ses penceresi ya da bu blogu silin.",
-              "pcm.!default {", "\ttype plug", '\tslave.pcm "carotos_yazilim_ses"', "}",
-              "pcm.carotos_yazilim_ses {", "\ttype softvol",
+    s = [BLOK_BAS, "# kart: %s" % (kart["kimlik"] if kart else "-")]
+    if kart:
+        s += ["defaults.pcm.card %d" % kart["no"], "defaults.ctl.card %d" % kart["no"]]
+    for tur in ("pcm", "ctl"):
+        s += ["%s.!default {" % tur, "\t@func refer", '\tfile "%s"' % CIKIS.replace("\\", "\\\\").replace('"', '\\"'),
+              '\tname "%s.carotos_cikis"' % tur, "}"]
+    s.append(BLOK_SON)
+    return "\n".join(s) + "\n"
+
+
+def cikis_uret(kart, bt=None, yazilim=False, kole=0):
+    """ses-cikisi.conf icerigi: etkin cikisin tanimi. ALSA bunu ayni surecte tekrar tekrar okur: "!" eski tanimi
+    siler. bt: kulaklik (varsa cikis odur; mikrofon girisi kablolu kartta kalir)."""
+    s = ["# CarotOS Ses penceresi yazar; elle degistirmeyin. Etkin ses cikisi."]
+    kablolu = "sysdefault:CARD=%d" % kart["no"] if kart else "sysdefault"
+    if bt:
+        s += ["pcm.!carotos_cikis {", "\ttype asym", '\tplayback.pcm "bluealsa:DEV=%s,PROFILE=a2dp"' % bt["bt"],
+              '\tcapture.pcm "%s"' % kablolu, "}", 'ctl.!carotos_cikis "bluealsa:DEV=%s"' % bt["bt"]]
+        return "\n".join(s) + "\n"
+    if yazilim and kart:
+        no = kart["no"]
+        s += ["# Yazilim ses duzeyi (bu cikisin donanim ses duzeyi yok). Kapatmak: Ses penceresi.",
+              "pcm.!carotos_cikis {", "\ttype plug", '\tslave.pcm "carotos_yazilim_ses"', "}",
+              "pcm.!carotos_yazilim_ses {", "\ttype softvol",
               '\tslave.pcm "%s"' % (YAZILIM_KOLELERI[kole % len(YAZILIM_KOLELERI)] % no),
               "\tcontrol {", '\t\tname "%s Playback Volume"' % YAZILIM_DENETIMI, "\t\tcard %d" % no, "\t}",
               "\tmin_dB -50.0", "\tmax_dB 0.0", "\tresolution 101", "}"]
-    s.append(BLOK_SON)
+    else:
+        s.append('pcm.!carotos_cikis "%s"' % kablolu)
+    s.append('ctl.!carotos_cikis "%s"' % kablolu)
     return "\n".join(s) + "\n"
 
 
@@ -445,65 +488,76 @@ def alsa_saglam():
     return komut(["amixer", "-q", "info"], zaman=3)[0] == 0
 
 
-def asoundrc_yaz(kart, yazilim=False, kole=0):
-    """Blogu yazar (kart None: blogu kaldirir). Yazdiktan sonra ALSA dosyayi reddederse (onceden kabul ediyordu)
-    eski icerige donulur. -> (basarili, hata_metni)"""
+def _geri_koy(yol, metin):
+    try:
+        if metin:
+            _atomik_yaz(yol, metin)
+        elif os.path.exists(yol):
+            os.remove(yol)
+    except OSError:
+        pass
+
+
+def cikis_yaz(kart, bt=None, yazilim=False, kole=0):
+    """Etkin cikisi yazar (ses-cikisi.conf + ~/.asoundrc blogu; degismeyen dosyaya dokunmaz). kart None: ALSA
+    varsayilan karti. Yazdiktan sonra ALSA reddederse (onceden kabul ediyordu) iki dosya da eski hâline doner.
+    -> (basarili, hata_metni)"""
     metin = asoundrc_oku()
     if metin is None:
         return False, M("~/.asoundrc okunamadı.", "~/.asoundrc could not be read.")
-    disari, eski = blok_ayir(metin)
+    disari, _eski = blok_ayir(metin)
     if elle_ayar_var(disari):
         return False, M("~/.asoundrc dosyasında elle yazılmış bir varsayılan çıkış var; dosyaya dokunulmadı.",
                         "~/.asoundrc already defines a default output by hand; the file was left alone.")
     if kart is not None and not KIMLIK_RE.match(kart["kimlik"]):
         return False, "kart kimligi gecersiz"
     govde = disari.rstrip("\n")
-    if kart is not None:
-        govde = (govde + "\n\n" if govde.strip() else "") + blok_uret(kart, yazilim, kole).rstrip("\n")
-    yeni = govde + "\n" if govde.strip() else None
-    if yeni == metin or (yeni is None and eski is None):
+    yeni = (govde + "\n\n" if govde.strip() else "") + blok_uret(kart)
+    yeni_cikis, eski_cikis = cikis_uret(kart, bt, yazilim, kole), _oku(CIKIS)
+    if yeni == metin and yeni_cikis == eski_cikis:
         return True, ""
     onceden = alsa_saglam()
     try:
-        if yeni is not None:
+        if yeni_cikis != eski_cikis:           # once hedef dosya: blok onu gosterirken hep var olsun
+            _atomik_yaz(CIKIS, yeni_cikis)
+        if yeni != metin:
             _atomik_yaz(ASOUNDRC, yeni)
-        elif os.path.exists(ASOUNDRC):
-            os.remove(ASOUNDRC)        # dosyada yalniz bizim blogumuz vardi
     except OSError as e:
+        _geri_koy(ASOUNDRC, metin)
+        _geri_koy(CIKIS, eski_cikis)
         return False, str(e)
     if onceden and not alsa_saglam():
-        try:
-            if metin:
-                _atomik_yaz(ASOUNDRC, metin)
-            elif os.path.exists(ASOUNDRC):
-                os.remove(ASOUNDRC)
-        except OSError:
-            pass
+        _geri_koy(ASOUNDRC, metin)
+        _geri_koy(CIKIS, eski_cikis)
         return False, M("ALSA yeni ses ayarını kabul etmedi; ~/.asoundrc eski hâline döndürüldü.",
                         "ALSA rejected the new sound setting; ~/.asoundrc was restored.")
     return True, ""
 
 
 def etkin_kart(kartlar, durum):
-    """Tercih edilen kart takiliysa o, degilse ALSA varsayilani (kart 0 / ilk kart). -> (kart, hedef_kimlik)"""
-    kimlikler = {k["kimlik"]: k for k in kartlar}
+    """-> (etkin kart, kablolu kart, hedef_kimlik). Bagli kulaklik varsa o etkindir (kullanici bu baglantida baska
+    cikis secmediyse). Kablolu: tercih edilen kart takiliysa o, degilse ALSA varsayilani (kart 0 / ilk kart)."""
+    kablolular = [k for k in kartlar if not k.get("bt")]
+    kimlikler = {k["kimlik"]: k for k in kablolular}
     tercih = durum.get("kart")
     if tercih in kimlikler:
-        return kimlikler[tercih], tercih
-    for k in kartlar:
-        if k["no"] == 0:
-            return k, None
-    return (kartlar[0] if kartlar else None), None
+        kablolu, hedef = kimlikler[tercih], tercih
+    else:
+        kablolu = next((k for k in kablolular if k["no"] == 0), kablolular[0] if kablolular else None)
+        hedef = None
+    haric = durum.get("bt_haric") or []
+    bt = next((k for k in kartlar if k.get("bt") and k["kimlik"] not in haric), None)
+    return bt or kablolu, kablolu, hedef
 
 
 def eszamanli_durum():
     """GTK'siz kipler icin: (kartlar, kart, adaylar, secili_denetim)"""
     durum = durum_oku()
-    kartlar = kartlari_oku()
-    kart, _ = etkin_kart(kartlar, durum)
+    kartlar = kartlari_oku() + bt_kartlari_oku()
+    kart = etkin_kart(kartlar, durum)[0]
     if kart is None:
         return kartlar, None, [], None
-    _, cikti = komut(["amixer", "-M", "-c", str(kart["no"]), "scontents"])
+    _, cikti = komut(["amixer", "-M"] + amixer_hedef(kart) + ["scontents"])
     adaylar = ses_denetimleri(denetimleri_ayristir(cikti))
     secili = None
     tercih = (durum.get("denetim") or {}).get(kart["kimlik"])
@@ -520,7 +574,7 @@ def cli_ses(arg):
     if kart is None or d is None:
         print(M("Ayarlanabilir ses düzeyi yok.", "No adjustable volume."), file=sys.stderr)
         return 1
-    temel = ["amixer", "-M", "-q", "-c", str(kart["no"]), "sset", denetim_kimligi(d)]
+    temel = ["amixer", "-M", "-q"] + amixer_hedef(kart) + ["sset", denetim_kimligi(d)]
     yuzde, sessiz = denetim_degeri(d)
     if arg in ("sessiz", "ac", "degistir"):
         if anahtarli_ses(d):
@@ -541,7 +595,7 @@ def cli_durum():
     kartlar, kart, adaylar, secili = eszamanli_durum()
     print("== Ses kartlari (/proc/asound/cards, yalniz oynatma aygiti olanlar)")
     for k in kartlar:
-        print("  %s%d [%s] surucu=%s ad=%s -> %s" % ("*" if kart and k["no"] == kart["no"] else " ", k["no"],
+        print("  %s%d [%s] surucu=%s ad=%s -> %s" % ("*" if kart and k["kimlik"] == kart["kimlik"] else " ", k["no"],
               k["kimlik"], k["surucu"], k["ad"], kart_adi(k, kartlar)))
     if not kartlar:
         print("  (yok)")
@@ -551,9 +605,11 @@ def cli_durum():
         print("   duzey: %s%%  sessiz: %s" % denetim_degeri(secili))
     print("   adaylar:", ", ".join(denetim_kimligi(d) for d in adaylar) or "-")
     _, blok = blok_ayir(asoundrc_oku() or "")
-    print("== ~/.asoundrc blogu:", ("kart=%s (no %s) yazilim_ses=%s" % (blok_karti(blok), blok_no(blok),
-                                                                     blokta_yazilim(blok)))
-          if blok else "yok (ALSA varsayilani)")
+    print("== ~/.asoundrc blogu:", "kart=%s" % (blok_karti(blok) or "(secim yok)") if blok else "yok")
+    print("== etkin cikis (%s):" % CIKIS)
+    for ln in (_oku(CIKIS) or "(dosya yok)").splitlines()[1:]:
+        print("   " + ln)
+    print("  bluealsa.service:", komut(["systemctl", "is-active", "bluealsa"])[1].strip())
     print("== Bluetooth")
     print("  bagdastirici (sysfs):", " ".join(os.path.basename(p) for p in glob.glob(SYSFS + "/class/bluetooth/hci*"))
           or "yok")
@@ -736,6 +792,51 @@ class Calistirici:
 
 
 # --------------------------------------------------------------------------- ses modeli
+class BtSesIzleyici:
+    """BlueALSA'nin ses cikislarini D-Bus'tan izler (olay tabanli). Hizmet yoksa liste bostur; sonradan
+    baslarsa kendiliginden gorunur. Kullanici 'audio' grubunda olmalidir (Armbian ekler)."""
+
+    def __init__(self, degisti):
+        self.degisti = degisti
+        self.mgr = None
+        self._adlar = {}
+        tur = Gio.BusType.SESSION if os.environ.get("CAROTOS_TEPSI_BT_BUS") == "session" else Gio.BusType.SYSTEM
+        try:
+            self.conn = Gio.bus_get_sync(tur, None)
+            self.mgr = Gio.DBusObjectManagerClient.new_sync(
+                self.conn, Gio.DBusObjectManagerClientFlags.DO_NOT_AUTO_START, "org.bluealsa", "/org/bluealsa",
+                None, None, None)
+        except GLib.Error:
+            return
+        for sinyal in ("object-added", "object-removed", "notify::name-owner"):
+            self.mgr.connect(sinyal, lambda *_a: self.degisti())
+
+    def _ad(self, aygit):
+        if aygit not in self._adlar:
+            try:
+                self._adlar[aygit] = self.conn.call_sync(
+                    BLUEZ, aygit, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (AYGIT, "Alias")),
+                    None, Gio.DBusCallFlags.NO_AUTO_START, 800, None).unpack()[0]
+            except GLib.Error:
+                return ""
+        return self._adlar[aygit]
+
+    def kartlar(self):
+        """En son baglanan kulaklik basta."""
+        if self.mgr is None or not self.mgr.get_name_owner():
+            return []
+        sonuc = []
+        for o in self.mgr.get_objects():
+            p = o.get_interface("org.bluealsa.PCM1")
+            k = bt_karti(o.get_object_path()) if p is not None else None
+            if k:
+                k["ad"] = self._ad(_deger(p, "Device", "")) or k["ad"]
+                sonuc.append((-_deger(p, "Sequence", 0), k["kimlik"], k))
+        if not sonuc:
+            self._adlar.clear()          # yeniden adlandirilan aygit sonraki baglantida dogru gorunsun
+        return [k for _s, _a, k in sorted(sonuc, key=lambda x: x[:2])]
+
+
 class SesModeli:
     YOKLAMA_SN = 3
 
@@ -754,6 +855,7 @@ class SesModeli:
         self._mesgul = False
         self._bekleyen = None
         self._yazilim_hazirlandi = set()
+        self.bt = BtSesIzleyici(self.yenile)
         self.yenile(tam=True)
         GLib.timeout_add_seconds(self.YOKLAMA_SN, self._tik)
 
@@ -770,14 +872,25 @@ class SesModeli:
         return True
 
     def yenile(self, tam=False):
-        imza = kartlar_metni()
-        if tam or imza != self._imza:
+        metin, bt = kartlar_metni(), self.bt.kartlar()
+        imza = (metin, tuple(k["kimlik"] for k in bt))
+        if tam or imza != self._imza or (not self.elle and not os.path.exists(CIKIS)):
             self._imza = imza
-            self.kartlar = kartlari_oku(imza)
+            self.kartlar = kartlari_oku(metin) + bt
+            self._bt_haric_buda()
             self._kart_belirle()
+            self.yukleniyor = True
             self._denetimleri_yukle()
         elif not self._mesgul:
             self._duzey_oku()
+
+    def _bt_haric_buda(self):
+        """Kopan kulaklik bir sonraki baglantida yine kendiliginden secilsin."""
+        eski = self.durum.get("bt_haric") or []
+        yeni = [k["kimlik"] for k in self.kartlar if k.get("bt") and k["kimlik"] in eski]
+        if yeni != eski:
+            self.durum["bt_haric"] = yeni
+            self._kaydet()
 
     def yazilim_kartlari(self):
         return [k for k in self.durum.get("yazilim_ses", []) if isinstance(k, str)]
@@ -789,17 +902,19 @@ class SesModeli:
         yazili = blok_karti(blok)
         if "kart" not in self.durum and yazili:
             self.durum["kart"] = yazili            # durum dosyasi silinmisse bloktan geri al
-        self.kart, hedef = etkin_kart(self.kartlar, self.durum)
+        self.kart, kablolu, hedef = etkin_kart(self.kartlar, self.durum)
         if self.elle:
+            self.kart = kablolu                    # cikisi biz yonetmiyoruz: kulakliga gecis yok
             return
         yazilim = hedef is not None and hedef in self.yazilim_kartlari()
-        # Blogu takili kartlarla uyumlu tut: secilen kart cikarildiysa blok kalkar (yoksa HIC ses cikmazdi),
-        # geri takilinca yeniden yazilir.
-        if (yazili != hedef or blokta_yazilim(blok) != yazilim
-                or (hedef is not None and blok_no(blok) != self.kart["no"])):
-            ok, hata = asoundrc_yaz(self.kart if hedef else None, yazilim, self.durum.get("yazilim_kole", 0))
-            if not ok:
-                self.hata = hata
+        # Dosyalari takili kartlarla uyumlu tut: secilen kart cikarildiysa varsayilana donulur (yoksa HIC ses
+        # cikmazdi), geri takilinca yeniden yazilir. Degisiklik yoksa cikis_yaz dosyalara dokunmaz.
+        bt = self.kart if self.kart and self.kart.get("bt") else None
+        ok, hata = cikis_yaz(kablolu if hedef else None, bt, yazilim, self.durum.get("yazilim_kole", 0))
+        if not ok:
+            self.hata = hata
+            if bt:
+                self.kart = kablolu
 
     def _denetimleri_yukle(self):
         if self.kart is None:
@@ -828,7 +943,7 @@ class SesModeli:
                     and kart["kimlik"] not in self._yazilim_hazirlandi):
                 self._yazilim_hazirlandi.add(kart["kimlik"])
                 self._sessiz_deneme(lambda kod, _c: kod == 0 and self._denetimleri_yukle())
-        self.c.calistir(["amixer", "-M", "-c", str(kart["no"]), "scontents"], geri)
+        self.c.calistir(["amixer", "-M"] + amixer_hedef(kart) + ["scontents"], geri)
 
     def _duzey_oku(self):
         if not self.kart or not self.denetim:
@@ -846,7 +961,7 @@ class SesModeli:
             if yeni != (self.yuzde, self.sessiz):
                 self.yuzde, self.sessiz = yeni
                 self.bildir()
-        self.c.calistir(["amixer", "-M", "-c", str(kart["no"]), "sget", denetim_kimligi(d)], geri)
+        self.c.calistir(["amixer", "-M"] + amixer_hedef(kart) + ["sget", denetim_kimligi(d)], geri)
 
     # ---- eylemler
     def _sset(self, args, sonra=None):
@@ -867,8 +982,8 @@ class SesModeli:
             if sonra:
                 sonra()
             self._duzey_oku()
-        self.c.calistir(["amixer", "-M", "-q", "-c", str(kart["no"]), "sset", denetim_kimligi(self.denetim)]
-                        + args, geri)
+        self.c.calistir(["amixer", "-M", "-q"] + amixer_hedef(kart)
+                        + ["sset", denetim_kimligi(self.denetim)] + args, geri)
 
     def ayarla(self, yuzde):
         yuzde = max(0, min(100, int(round(yuzde))))
@@ -912,10 +1027,14 @@ class SesModeli:
             self.ayarla(onceki.get(anahtar) or 50)
 
     def kart_sec(self, kimlik):
-        if self.elle or (self.kart and self.kart["kimlik"] == kimlik and self.durum.get("kart") == kimlik):
+        yeni = next((k for k in self.kartlar if k["kimlik"] == kimlik), None)
+        if self.elle or yeni is None or (self.kart and self.kart["kimlik"] == kimlik
+                                         and (yeni.get("bt") or self.durum.get("kart") == kimlik)):
             return
         self.hata = ""
-        self.durum["kart"] = kimlik
+        self.durum["bt_haric"] = [k["kimlik"] for k in self.kartlar if k.get("bt") and k["kimlik"] != kimlik]
+        if not yeni.get("bt"):
+            self.durum["kart"] = kimlik
         self._kaydet()
         self._kart_belirle()
         self.yukleniyor = True
@@ -941,7 +1060,7 @@ class SesModeli:
 
     def yazilim_ses(self, ac):
         """Donanim ses duzeyi olmayan karta ALSA softvol ekler/kaldirir. Deneme basarisizsa geri alir."""
-        if not self.kart or self.elle or self.yazilim_deneniyor:
+        if not self.kart or self.kart.get("bt") or self.elle or self.yazilim_deneniyor:
             return
         kimlik = self.kart["kimlik"]
         liste = [k for k in self.yazilim_kartlari() if k != kimlik]
@@ -976,7 +1095,7 @@ class SesModeli:
         self.durum["yazilim_kole"] = kole
         self._kaydet()
         kart = next((k for k in self.kartlar if k["kimlik"] == kimlik), None)
-        ok, hata = asoundrc_yaz(kart, True, kole) if kart else (False, "kart yok")
+        ok, hata = cikis_yaz(kart, None, True, kole) if kart else (False, "kart yok")
         if not ok:
             self._yazilim_dene(kimlik, len(YAZILIM_KOLELERI), hata)
             return
@@ -993,7 +1112,7 @@ class SesModeli:
         self._sessiz_deneme(geri)
 
     def alsamixer(self):
-        ek = " -c %d" % self.kart["no"] if self.kart else ""
+        ek = " " + " ".join(amixer_hedef(self.kart)) if self.kart else ""
         terminalde_ac("alsamixer -V all" + ek, M("Ses ayarları (alsamixer)", "Sound settings (alsamixer)"))
 
     # ---- gorunum yardimcilari
@@ -1233,6 +1352,9 @@ class SesPaneli:
             elif m.yukleniyor:
                 self.bilgi.hide()
                 self.yazilim_dg.hide()
+            elif m.kart.get("bt"):
+                self.bilgi.hide()
+                self.yazilim_dg.hide()
             elif m.denetim is None:
                 if yazilim_acik:
                     self._goster(self.bilgi, M("Yazılım ses düzeyi açık; ilk ses çalındığında etkinleşir.",
@@ -1281,7 +1403,8 @@ class SesPaneli:
                 grup = None
                 for kart in m.kartlar:
                     r = Gtk.RadioButton.new_with_label_from_widget(grup, kart_adi(kart, m.kartlar))
-                    r.set_tooltip_text("%s (%s, kart %d)" % (kart["uzun"] or kart["ad"], kart["kimlik"], kart["no"]))
+                    r.set_tooltip_text("Bluetooth, " + kart["bt"] if kart.get("bt") else
+                                       "%s (%s, kart %d)" % (kart["uzun"] or kart["ad"], kart["kimlik"], kart["no"]))
                     grup = grup or r
                     r.set_active(kart["kimlik"] == kimlik)
                     r.set_sensitive(not m.elle)
@@ -1364,10 +1487,10 @@ BT_HATALARI = {
     "DoesNotExist": ("Aygıt artık yok (kapsama dışına çıkmış olabilir).", "The device is gone (it may be out "
                      "of range)."),
     "br-connection-profile-unavailable": (
-        "Bu aygıt türü için gereken hizmet sistemde yok. Bluetooth kulaklık/hoparlör için ses hizmeti "
-        "(bluez-alsa ya da PipeWire) gerekir; klavye, fare ve oyun kolu çalışır.",
-        "The service this device type needs is not installed. Bluetooth headphones/speakers need an audio "
-        "service (bluez-alsa or PipeWire); keyboards, mice and gamepads work."),
+        "Bu aygıt türü için gereken hizmet çalışmıyor. Bluetooth kulaklık ve hoparlör için Mağaza › Servisler "
+        "bölümünden “Bluetooth kulaklık ve hoparlör sesi” hizmetini açın.",
+        "The service this device type needs is not running. For Bluetooth headphones and speakers, turn on "
+        "“Bluetooth headphone and speaker audio” in Store › Services."),
     "br-connection-page-timeout": ("Aygıt yanıt vermedi. Açık ve eşleştirme kipinde mi?", "The device did not "
                                    "answer. Is it on and in pairing mode?"),
     "le-connection-abort-by-local": ("Bağlantı kurulamadı; aygıtı kapatıp açın ve yeniden deneyin.",

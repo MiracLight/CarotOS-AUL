@@ -1,0 +1,3 @@
+#!/bin/sh
+# udev (98-carotos-aul-sistem-diski.rules): verilen ANA:ALT numarali bolum calisan sistemin koku mu?
+[ "$(mountpoint -d "${CAROTOS_KOK:-/}" 2>/dev/null)" = "$1" ]

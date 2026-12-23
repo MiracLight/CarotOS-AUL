@@ -1,0 +1,6 @@
+# Wi-Fi adaptorlerine sabit ad. MAC yerine USB kimligi kullanilir: adaptor ayni modelle degisirse de calisir.
+# type==1 ve wlanN kosulu, ayni adaptorde sonradan acilan monitor arayuzlerini (orn. wlan0mon) disarida birakir.
+# TP-Link Archer T2U ailesi (RTL8811AU, rtw88_8821au) -> wlan_normal
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="wlan[0-9]", ATTR{type}=="1", ATTRS{idVendor}=="2357", ATTRS{idProduct}=="011e|011f|0120", NAME="wlan_normal"
+# Ralink RT3070 (rt2800usb; monitor kipi ve paket enjeksiyonu) -> wlan_monitor
+ACTION=="add", SUBSYSTEM=="net", KERNEL=="wlan[0-9]", ATTR{type}=="1", ATTRS{idVendor}=="148f", ATTRS{idProduct}=="3070", NAME="wlan_monitor"

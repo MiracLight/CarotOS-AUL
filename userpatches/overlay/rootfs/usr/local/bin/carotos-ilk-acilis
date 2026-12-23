@@ -21,6 +21,19 @@ if ! awk -F: '$3>=1000 && $3<60000 && $7!~/(nologin|false)$/ {f=1} END{exit !f}'
 	exit 0
 fi
 
+# Ilk kurulumda root SSH ile girebilmeli (root/1234). Yonetici yetkili normal kullanici olustuktan sonra root'un
+# parolayla SSH girisi kapatilir; anahtarla giris ve "sudo" etkilenmez. Geri almak: asagidaki dosyayi sil.
+SSHD="$K/etc/ssh/sshd_config.d/10-carotos-root.conf"
+if [ -d "$K/etc/ssh/sshd_config.d" ] && [ ! -e "$SSHD" ] && [ -n "$(awk -F: '$1=="sudo"{print $4}' "$K/etc/group")" ]; then
+	printf '# CarotOS: root parolayla SSH girisi kapali (normal kullanici + sudo kullan).\nPermitRootLogin prohibit-password\n' > "$SSHD"
+	chmod 644 "$SSHD"
+	if [ -n "$K" ] || sshd -t 2>/dev/null; then
+		"$SC" --no-block try-reload-or-restart ssh.service >/dev/null 2>&1
+	else
+		rm -f "$SSHD"
+	fi
+fi
+
 if ! "$SC" enable greetd.service >/dev/null 2>&1 || ! "$SC" is-enabled --quiet greetd.service; then
 	echo "HATA: greetd.service etkinlestirilemedi; konsol girisi aynen kalir." >&2
 	exit 1

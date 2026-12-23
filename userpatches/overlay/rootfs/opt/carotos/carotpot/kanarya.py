@@ -457,20 +457,16 @@ class Izleyici:
         return yeni
 
 
-def _dilli(sozluk, lang):
-    """{"tr","en"} sozlugunden metin; tr/en disindaki bir dilde Ingilizce (carotpot.py ile ayni)."""
-    return sozluk.get(lang) or sozluk.get("en") or sozluk.get("tr") or ""
-
-
 def bildirim_metni(olay, lang):
+    from carotpot import _dilli                       # yalniz bildirici cagirir (carotpot.py bildir)
     ad = os.path.basename(olay["yol"])
-    tur = _dilli({"acildi": {"tr": "açıldı", "en": "was opened"},
-                  "degisti": {"tr": "değiştirildi", "en": "was modified"},
-                  "silindi": {"tr": "silindi", "en": "was deleted"},
-                  "tasindi": {"tr": "taşındı", "en": "was moved"}}[olay["tur"]], lang)
+    sablon = {"acildi": {"tr": "“{ad}” açıldı.", "en": "“{ad}” was opened."},
+              "degisti": {"tr": "“{ad}” değiştirildi.", "en": "“{ad}” was modified."},
+              "silindi": {"tr": "“{ad}” silindi.", "en": "“{ad}” was deleted."},
+              "tasindi": {"tr": "“{ad}” taşındı.", "en": "“{ad}” was moved."}}[olay["tur"]]
     baslik = _dilli({"tr": "CarotPot: kanarya dosya tetiklendi",
                      "en": "CarotPot: canary file triggered"}, lang)
-    govde = f"“{ad}” {tur}."
+    govde = _dilli(sablon, lang, ad=ad)
     if olay.get("surec"):
-        govde += _dilli({"tr": f" Süreç: {olay['surec']}", "en": f" Process: {olay['surec']}"}, lang)
+        govde += " " + _dilli({"tr": "Süreç: {surec}", "en": "Process: {surec}"}, lang, surec=olay["surec"])
     return baslik, govde

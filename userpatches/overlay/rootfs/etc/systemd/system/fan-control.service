@@ -1,0 +1,19 @@
+[Unit]
+Description=CarotOS fan denetimi (pin 11, PWM14)
+# Overlay yuklenmemisse aygit olusmaz; servis hata vermeden atlanir.
+ConditionPathExists=/sys/bus/platform/devices/febf0020.pwm
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/fan-control calis
+ExecReload=/bin/kill -HUP $MAINPID
+# Servis durursa, cokerse ya da oldurulurse fan %100 kalir (guvenli taraf).
+ExecStopPost=/usr/local/bin/fan-control tam
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

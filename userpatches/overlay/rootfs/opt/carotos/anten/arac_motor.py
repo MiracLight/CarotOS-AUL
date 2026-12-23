@@ -1,0 +1,91 @@
+# -*- coding: utf-8 -*-
+"""Carot Anten saldiri araclari motoru (GTK'siz, yalniz standart kutuphane).
+
+Carot Anten'in Saldiri Modu altinda, ayrilmis monitor kartiyla (wlan_monitor)
+kullanilan kablosuz guvenlik araclarini listeler.
+
+Bu modul kendisi SALDIRI YAPMAZ ve saldiri komutu KURMAZ. Yalnizca:
+  - araclarin kurulu olup olmadigini bulur (sistem dizinlerinde ikili dosya arar),
+  - kurulu degilse hangi Magaza paketinden kurulacagini soyler,
+  - kurulu terminal emulatorunun yolunu verir.
+Araci kendi arayuzunde acma ve yetki (root) isi arayuz katmanina + polkit'e birakilir;
+mod gecisini (managed -> monitor) Carot Anten'in kendi kapisi (anten_motor.gecir) yapar.
+
+Metin/ceviri burada TUTULMAZ: her aracin ne/ne zaman/yasal aciklamasi arayuz
+dosyasindaki METIN sozlugunde (arac_<anahtar>_*) durur, boylece ceviri denetleyici gorur.
+"""
+import os
+
+# Yalnizca root'un yazabildigi dizinler (yetkili.py ile ayni gerekce: kullanici PATH'ine guvenilmez).
+SISTEM_DIZINLERI = ("/usr/sbin", "/usr/bin", "/sbin", "/bin")
+
+# Terminal: imajda lxterminal var; x-terminal-emulator ona baglanir.
+TERMINAL_ADAYLARI = ("x-terminal-emulator", "lxterminal", "xterm")
+
+# Ayrilmis monitor kartinin arayuz adi (anten_motor ile ayni kaynak: 70-carotos-wifi-ad.rules).
+ARAYUZ = "wlan_monitor"
+
+# Arac katalogu. SALDIRI KOMUTU URETMEZ; her girdi yalnizca araci tanimlar.
+#   anahtar : ic kimlik (ceviri anahtarlari bunun uzerine kurulur: arac_<anahtar>_ne ...)
+#   ad      : gorunen ad (cogu arac icin her dilde ayni)
+#   paket   : Magaza/Debian paket adi (None: paket yok -> GitHub'dan ya da gomulu)
+#   ikili   : kurulu mu diye sistem dizinlerinde aranacak program adlari
+#   kaynak  : "magaza" (paketle kurulur) | "github" (elle kurulur) | "gomulu" (CarotOS'un kendi araci)
+#   monitor : kullanmak icin kart Saldiri Modu'nda (monitor) olmali mi
+ARACLAR = (
+    {"anahtar": "wifite",    "ad": "Wifite",      "paket": "wifite",
+     "ikili": ("wifite",),                      "kaynak": "magaza", "monitor": True},
+    {"anahtar": "aircrack",  "ad": "Aircrack-ng", "paket": "aircrack-ng",
+     "ikili": ("airodump-ng", "aircrack-ng"),   "kaynak": "magaza", "monitor": True},
+    {"anahtar": "bettercap", "ad": "bettercap",   "paket": "bettercap",
+     "ikili": ("bettercap",),                   "kaynak": "magaza", "monitor": True},
+    {"anahtar": "airgeddon", "ad": "airgeddon",   "paket": None,
+     "ikili": ("airgeddon",),                   "kaynak": "github", "monitor": True},
+    {"anahtar": "fluxion",   "ad": "Fluxion",     "paket": None,
+     "ikili": ("fluxion",),                     "kaynak": "github", "monitor": True},
+    {"anahtar": "gsd",       "ad": "GSD",         "paket": None,
+     "ikili": (),                               "kaynak": "gomulu", "monitor": False},
+    {"anahtar": "former",    "ad": "Former",      "paket": None,
+     "ikili": (),                               "kaynak": "gomulu", "monitor": False},
+)
+
+
+def _sistemde(ad):
+    """Program adi sistem dizinlerinde calistirilabilir olarak var mi -> tam yol ya da None."""
+    if not ad or "/" in ad:
+        return None
+    for d in SISTEM_DIZINLERI:
+        yol = os.path.join(d, ad)
+        if os.path.isfile(yol) and os.access(yol, os.X_OK):
+            return yol
+    return None
+
+
+def kurulu(arac):
+    """Aracin ikili dosyalarindan en az biri sistemde var mi (gomulu araclar: her zaman True)."""
+    ikili = arac.get("ikili", ())
+    if not ikili:
+        return arac.get("kaynak") == "gomulu"
+    return any(_sistemde(ad) for ad in ikili)
+
+
+def terminal_yolu():
+    """Kurulu terminal emulatorunun tam yolu ya da None."""
+    for ad in TERMINAL_ADAYLARI:
+        yol = _sistemde(ad)
+        if yol:
+            return yol
+    return None
+
+
+def durum():
+    """Katalogu, her aracin kurulu olup olmadigi bilgisiyle birlikte doner (arayuz icin)."""
+    return [dict(a, kurulu=kurulu(a)) for a in ARACLAR]
+
+
+def arac_bul(anahtar):
+    """Anahtara gore katalog girdisi ya da None."""
+    for a in ARACLAR:
+        if a["anahtar"] == anahtar:
+            return a
+    return None

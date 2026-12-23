@@ -58,6 +58,10 @@ grafik_modu() {
 oturum() {
 	/usr/bin/startx /usr/bin/icewm-session -- -config "carotos-ekran-$1.conf" -nolisten tcp "vt$VT" -keeptty >"$GUNLUK" 2>&1
 }
+# Baslat menusu secilen dilde (Turkce degilse ~/.config/icewm/menu cevrilmis kopyadir). IceWM hangi dosyayi
+# okuyacagini acilista secer: bu yuzden X'ten once.
+[ -r /opt/carotos/ortak/menu_dili.py ] && timeout 10 python3 -I /opt/carotos/ortak/menu_dili.py >/dev/null 2>&1
+
 MOD=$(grafik_modu)
 BAS=$(date +%s)
 oturum "$MOD"

@@ -615,11 +615,49 @@ def hizmet_calisiyor_mu():
 HIZMET_ADI = {ad: tuzaklar.MODULLER[ad].BASLIK for ad in tuzaklar.SIRA}
 
 
-def _dilli(sozluk, lang):
-    """{"tr","en"} sozlugunden metin; tr/en disindaki bir dilde Ingilizce. (Hizmet
-    "python3 -I" ile calistigi icin ortak/dil.py'ye bagimli degil; bildirim
-    metinleri henuz dil dosyalarindan cevrilmez.)"""
-    return sozluk.get(lang) or sozluk.get("en") or sozluk.get("tr") or ""
+_dil_modulu = None
+
+
+def _ortak_dil():
+    """ortak/dil.py. Yalniz oturum bildiricisi kullanir; tuzak hizmeti hic yuklemez. Yoksa False (tr/en ile surer)."""
+    global _dil_modulu
+    if _dil_modulu is None:
+        yol = os.path.join(os.path.dirname(_BURASI), "ortak")
+        if yol not in sys.path:
+            sys.path.append(yol)
+        try:
+            import dil
+            _dil_modulu = dil
+        except ImportError:
+            _dil_modulu = False
+    return _dil_modulu
+
+
+def _dilli(sozluk, lang, **kw):
+    """{"tr","en"} sablonundan metin; diger diller ortak/diller/<kod>.json'dan. Degerler sablona sonradan konur:
+    saldirganin yazdigi {..} yorumlanmaz."""
+    d = _ortak_dil()
+    if d:
+        return d.T(sozluk, lang, **kw)
+    s = sozluk.get(lang) or sozluk.get("en") or sozluk.get("tr") or ""
+    return s.format(**kw) if kw else s
+
+
+def bildirim_dili():
+    """CarotPot'un kendi dil ayari > Karsilama Sihirbazi > sistem dili."""
+    d = _ortak_dil()
+    kok = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    for klasor in ("carotpot", "carotos-welcome"):
+        try:
+            with open(os.path.join(kok, klasor, "settings.json"), encoding="utf-8") as fh:
+                kod = json.load(fh).get("lang")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(kod, str) and kod:
+            return d.gecerli(kod) if d else kod
+    if d:
+        return d.varsayilan_dil()
+    return "tr" if os.environ.get("LANG", "").lower().startswith("tr") else "en"
 
 
 def olay_aciklamasi(olay, lang):
@@ -629,19 +667,19 @@ def olay_aciklamasi(olay, lang):
     tur, port = olay.get("tur"), olay.get("hedef_port")
     kul = olay.get("kullanici")
     if tur == "giris":
-        metin = _dilli({"tr": f"{h} giriş denemesi", "en": f"{h} login attempt"}, lang)
         if kul:
-            metin += _dilli({"tr": f", kullanıcı “{kul}”", "en": f", user “{kul}”"}, lang)
-        return metin
+            return _dilli({"tr": "{h} giriş denemesi, kullanıcı “{kul}”", "en": "{h} login attempt, user “{kul}”"},
+                          lang, h=h, kul=kul)
+        return _dilli({"tr": "{h} giriş denemesi", "en": "{h} login attempt"}, lang, h=h)
     if tur == "baglanti":
-        return _dilli({"tr": f"{h} bağlantısı", "en": f"{h} connection"}, lang)
+        return _dilli({"tr": "{h} bağlantısı", "en": "{h} connection"}, lang, h=h)
     if tur == "istek":
         return _dilli({"tr": "Web paneli isteği", "en": "Web panel request"}, lang)
     if tur == "komut":
         komut = str(olay.get("ayrinti") or "").split(" ")[0].upper()[:20]
-        return _dilli({"tr": f"{h} komutu {komut}".strip(), "en": f"{h} command {komut}".strip()}, lang)
-    return _dilli({"tr": f"{h} tuzak portuna bağlantı ({port})",
-                   "en": f"Connection to the {h} trap port ({port})"}, lang)
+        return _dilli({"tr": "{h} komutu {komut}", "en": "{h} command {komut}"}, lang, h=h, komut=komut).strip()
+    return _dilli({"tr": "{h} tuzak portuna bağlantı ({port})",
+                   "en": "Connection to the {h} trap port ({port})"}, lang, h=h, port=port)
 
 
 def bildirim_metni(olay, lang):
@@ -654,10 +692,8 @@ def bildirim_ozeti(n, lang):
     """Bildirim siniri asildiginda gosterilmeyen kaynaklarin ozeti."""
     baslik = _dilli({"tr": "CarotPot: ağda şüpheli hareket",
                      "en": "CarotPot: suspicious activity on the network"}, lang)
-    return baslik, _dilli({"tr": f"{n} kaynak daha tuzağa dokundu. Ayrıntılar CarotPot "
-                                 f"uygulamasında.",
-                           "en": f"{n} more sources touched the trap. See the CarotPot app "
-                                 f"for details."}, lang)
+    return baslik, _dilli({"tr": "{n} kaynak daha tuzağa dokundu. Ayrıntılar CarotPot uygulamasında.",
+                           "en": "{n} more sources touched the trap. See the CarotPot app for details."}, lang, n=n)
 
 
 class BildirimSiniri:
@@ -713,7 +749,7 @@ def bildir(a):
     import kanarya
     ayar = ayar_oku(a.ayar)
     bekleme = ayar["bekleme"]
-    lang = "tr" if os.environ.get("LANG", "").lower().startswith("tr") else "en"
+    lang = bildirim_dili()
     son = {}
     sinir = BildirimSiniri()
     konum = None
@@ -725,6 +761,7 @@ def bildir(a):
             if simdi - son_denetim > 30:
                 son_denetim = simdi
                 izleyici.yeniden_yukle()
+                lang = bildirim_dili()             # dil degisirse surec yeniden baslatilmadan gecerli olur
                 if not hizmet_calisiyor_mu() and not izleyici.kanarya_var_mi():
                     return 0
             try:

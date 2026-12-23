@@ -38,7 +38,12 @@ usr/share/icons/carotos/security-panel-icon.png
 usr/share/icons/hicolor/256x256/apps/carotos-security-panel.png
 usr/share/icons/hicolor/256x256/apps/carotos-poligon-ogrenci.png
 usr/share/icons/hicolor/256x256/apps/carotos-poligon-ogretmen.png
-usr/share/pixmaps/carotos-magaza.png
+usr/share/icons/hicolor/256x256/apps/carotos-magaza.png
+usr/share/icons/hicolor/scalable/apps/carotos-magaza.svg
+usr/share/icons/hicolor/256x256/apps/carotos-health.png
+usr/share/icons/hicolor/scalable/apps/carotos-health.svg
+usr/share/icons/hicolor/256x256/apps/carotos-usb-check.png
+usr/share/icons/hicolor/scalable/apps/carotos-usb-check.svg
 usr/share/icons/hicolor/48x48/apps/carotos-kurtarma.png
 usr/share/icons/hicolor/256x256/apps/carotos-kurtarma.png
 usr/share/icons/hicolor/48x48/apps/carotene.png
@@ -56,6 +61,9 @@ etc/systemd/system/carotpot.service
 etc/systemd/system/carotpot-engel-temizle.service
 etc/carotpot/ayarlar.json
 "
+# NOT (2026-12-20): yukari akimdaki usr/share/pixmaps/carotos-magaza.png ESKI havuc logosudur;
+# kopyalanmaz. Yeni magaza/health/usb-check simgeleri hicolor'dan gelir; AUL'daki diger boyutlar
+# (16-128) ve pixmaps kopyasi bu svg'lerden uretildi (cairosvg) ve senkrondan etkilenmez.
 # ikonlar.b64 tasiyan uygulamalar -> simge adi. CarotOS'ta chroot kancasi acar; burada senkronda acilir.
 # Satir bicimi: "<boyut> <base64>". PNG'ler overlay'e yazilir, .b64 dosyasi overlay'den silinir.
 IKONLAR_B64="filenor:filenor former:carotos-former gsd:carotos-gsd paket:carotos-paket"
@@ -79,6 +87,25 @@ SHA="$(git -C "$T/src" rev-parse HEAD)"
 [ "$SHA" = "$KAYNAK_COMMIT" ] || { echo "HATA: alinan commit '$SHA', beklenen '$KAYNAK_COMMIT'"; exit 1; }
 SRC="$T/src/config/includes.chroot"
 [ -d "$SRC/opt/carotos" ] || { echo "HATA: kaynakta config/includes.chroot/opt/carotos yok"; exit 1; }
+
+# --- Koruma: AUL uygulamalari yukari akimdan ayristi ---
+# Magaza (Servisler, Widget'lar, gomulu guvenlik simgeleri), Guvenlik Paneli (kurulum kutusu,
+# arayuz secimi) gibi uygulamalarda AUL'a ozel degisiklik var. Asagidaki kopya klasorleri silip
+# yeniden yazar; yalnizca KORUNAN dosyalar geri konur. Fark varsa hicbir sey degistirmeden dur:
+# yeni bir yukari akim surumu elle birlestirilmeli.
+if [ "${SYNC_YEREL_DEGISIKLIKLERI_SIL:-0}" != 1 ]; then
+	fark=$(for a in $UYGULAMALAR; do
+		[ -d "$HEDEF/opt/carotos/$a" ] || continue
+		diff -rq -x __pycache__ -x ikonlar.b64 "$SRC/opt/carotos/$a" "$HEDEF/opt/carotos/$a" 2>/dev/null
+	done | grep -v -F -f <(printf '%s\n' $KORUNAN) || true)
+	if [ -n "$fark" ]; then
+		echo "HATA: AUL uygulamalarinda yukari akim kopyasinin silecegi degisiklikler var:"
+		echo "$fark" | sed "s#$SRC/##g; s#$HEDEF/##g" | head -40
+		echo "Hicbir dosya degistirilmedi. Farklari elle birlestir; bilerek silmek icin:"
+		echo "  SYNC_YEREL_DEGISIKLIKLERI_SIL=1 $0"
+		exit 1
+	fi
+fi
 
 # --- AUL'a ozel dosyalari sakla (uygulama klasorleri silinip yeniden kopyalanacak) ---
 for k in $KORUNAN; do
@@ -135,6 +162,9 @@ sed -i 's/^Icon=utilities-system-monitor$/Icon=carotos-health/' "$HEDEF/usr/shar
 sed -i 's/^Icon=drive-removable-media$/Icon=carotos-usb-check/' "$HEDEF/usr/share/applications/carotos-usb-check.desktop"
 grep -q '^Icon=carotos-health$' "$HEDEF/usr/share/applications/carotos-health.desktop" || { echo "HATA: health ikon satiri degistirilemedi"; exit 1; }
 grep -q '^Icon=carotos-usb-check$' "$HEDEF/usr/share/applications/carotos-usb-check.desktop" || { echo "HATA: usb ikon satiri degistirilemedi"; exit 1; }
+# "Reference" kayitli bir kategori degil (desktop-file-validate hatasi); X- onekiyle gecerli olur.
+sed -i 's/^Categories=Education;System;Reference;$/Categories=Education;System;X-Reference;/' "$HEDEF/usr/share/applications/carotos-gsd.desktop"
+grep -q '^Categories=Education;System;X-Reference;$' "$HEDEF/usr/share/applications/carotos-gsd.desktop" || { echo "HATA: gsd kategori satiri degistirilemedi"; exit 1; }
 
 # AUL'a ozel yama: Kurtarma'nin apt kancasi imaj DERLEMESINDE (chroot) calismamali, yoksa Armbian'in
 # customize sonrasi apt/dpkg cagrilari imajin icine bir kurtarma noktasi (rsync) yazar.

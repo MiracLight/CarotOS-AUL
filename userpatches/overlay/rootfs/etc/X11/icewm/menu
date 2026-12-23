@@ -1,6 +1,7 @@
 # CarotOS-AUL IceWM baslat menusu (/etc/X11/icewm/menu)
 # Sira: Carot Merkezi, gundelik uygulamalar, CarotOS uygulamalari, ote yandan kurulu uygulamalar
 # (icewm-menu-fdo: menu acilinca uretilir, bosta RAM harcamaz), Guc.
+# Adlar degisirse/eklenirse: /opt/carotos/ortak/menu_dili.py (diger diller buradan cevrilir).
 # Simgeler: Papirus adi (preferences: IconThemes) ya da mutlak yol.
 prog "Carot Merkezi" carotos-merkez /opt/carotos/merkez/carotos-merkez.py
 separator
@@ -11,6 +12,7 @@ separator
 menu "CarotOS Uygulamaları" carotos-security-panel {
 	prog "Güvenlik Paneli" carotos-security-panel python3 /opt/carotos/security-panel/carotos-security-panel.py
 	prog "Sistem Sağlığı" carotos-health /opt/carotos/health/carotos-health.py
+	prog "Carot Anten" carotos-anten /opt/carotos/anten/carotos-anten.py
 	prog "USB Denetimi" carotos-usb-check /opt/carotos/usb/carotos-usb-check.py
 	prog "Mağaza" carotos-magaza /opt/carotos/magaza/carotos-magaza.py
 	prog "Kurtarma" carotos-kurtarma /opt/carotos/kurtarma/carotos-kurtarma.py
@@ -32,7 +34,7 @@ menu "Ayarlar" preferences-system {
 	prog "Görünüm ve Kişiselleştirme" preferences-desktop-theme python3 /opt/carotos/welcome/carotos-welcome.py --ayarlar
 	prog "Panel Ayarları" preferences-desktop python3 /opt/carotos/welcome/carotos-welcome.py --panel
 	prog "Masaüstü Widget'ları" preferences-desktop /opt/carotos/magaza/carotos-magaza.py --widget
-	prog "Ağ Bağlantıları" preferences-system-network nm-connection-editor
+	prog "Ağ Bağlantılarını Düzenle" preferences-system-network nm-connection-editor
 	prog "Ses Düzeyi" carotos-tepsi-ses-yuksek /usr/local/bin/carotos-tepsi --ses-penceresi
 	prog "Bluetooth" carotos-tepsi-bt-acik /usr/local/bin/carotos-tepsi --bluetooth
 	prog "Ağ Bağlantıları" carotos-tepsi-ag-wifi-4 /usr/local/bin/carotos-tepsi --ag

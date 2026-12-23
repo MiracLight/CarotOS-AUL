@@ -13,7 +13,7 @@ Bölümler:
   * Güncellemeler — güncellenebilir paketler; depoyu yenileme ve toplu güncelleme
   * Kategoriler   — her kategori ayrı bir liste
   * Servisler     — Hafif Mod / Konfor Modu ve tek tek açılıp kapatılan, kurulabilen
-                    hizmetler (tanımlar: ortak/servisler.py)
+                    hizmetler (tanımlar: ortak/carotos_servisler.py)
   * Ayrıntı       — bir uygulamanın tam açıklaması, boyutu, lisansı, sitesi
 
 Yetki gereken işlemler (kur/kaldır/güncelle/yenile) `pkexec carotos-magaza-apt`
@@ -138,8 +138,8 @@ METIN = {
     "servis": {"tr": "Servisler", "en": "Services"},
     "servis_alt": {"tr": "Hafif Mod, Konfor Modu ve isteğe bağlı hizmetler",
                    "en": "Light Mode, Comfort Mode and optional services"},
-    "sv_yok": {"tr": "Servis tanımları (ortak/servisler.py) bu sistemde bulunamadı.",
-               "en": "Service definitions (ortak/servisler.py) are not installed."},
+    "sv_yok": {"tr": "Servis tanımları (ortak/carotos_servisler.py) bu sistemde bulunamadı.",
+               "en": "Service definitions (ortak/carotos_servisler.py) are not installed."},
     "sv_yukleniyor": {"tr": "Durumlar okunuyor…", "en": "Reading states…"},
     "sv_mod_baslik": {"tr": "Çalışma modu", "en": "Working mode"},
     "sv_mod_hafif": {"tr": "Hafif Mod", "en": "Light Mode"},
@@ -1414,6 +1414,8 @@ class MagazaPenceresi(Gtk.Window):
                 self._wt_veri = widget_turleri.ornek_toplayici()
             except Exception:  # noqa: BLE001
                 self._wt_mod = False
+        if self._wt_mod:
+            self._wt_mod.DIL = DIL        # onizleme Magaza'da secili dilde cizilsin
         return self._wt_mod or None
 
     def _widget_sayfasi(self):
@@ -1555,10 +1557,10 @@ class MagazaPenceresi(Gtk.Window):
 
     # -- servisler (Hafif Mod / Konfor Modu) -----------------------------------
     def _sv(self):
-        """ortak/servisler.py (yoksa None)."""
+        """ortak/carotos_servisler.py (yoksa None)."""
         if getattr(self, "_sv_mod", None) is None:
             try:
-                import servisler
+                import carotos_servisler as servisler
                 self._sv_mod = servisler
             except Exception:  # noqa: BLE001
                 self._sv_mod = False
@@ -1766,7 +1768,7 @@ class MagazaPenceresi(Gtk.Window):
 
     def _servis_kur(self, kimlik):
         """Paket servisini Magaza'nin kurulum yoluyla (pkexec apt-get / carotos-magaza-apt) kurar.
-        Debian paketleri hizmetlerini kurulumda etkinlestirir ve baslatir (bluealsa, cups, fail2ban)."""
+        Debian paketleri hizmetlerini kurulumda etkinlestirir ve baslatir (cups, fail2ban)."""
         sv = self._sv()
         if sv is None:
             return

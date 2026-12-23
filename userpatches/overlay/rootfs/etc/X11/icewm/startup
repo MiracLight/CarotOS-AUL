@@ -43,7 +43,10 @@ elif command -v nm-applet >/dev/null 2>&1; then
 fi
 
 # USB izleme: ~1 MB'lik kabuk dongusu; tarama/bildirim yalnizca USB takilinca calisir.
+# logind oturum kapaninca arka plan sureclerini oldurmez (KillUserProcesses=no): eskisi durdurulur, yoksa her
+# cikis/giriste bir izleyici daha birikir ve ayni USB icin birden cok bildirim gelir.
 if [ -x /usr/local/bin/carotos-usb-izle ]; then
+	pkill -u "$(id -u)" -f '^/bin/sh /usr/local/bin/carotos-usb-izle$' 2>/dev/null
 	/usr/local/bin/carotos-usb-izle >/dev/null 2>&1 &
 fi
 

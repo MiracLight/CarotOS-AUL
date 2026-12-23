@@ -1,0 +1,6 @@
+[Unit]
+Description=CarotOS: acilis dosyalarini diske isle (ext4 gunlugunu bosalt)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/carotos-acilis-muhurle /boot

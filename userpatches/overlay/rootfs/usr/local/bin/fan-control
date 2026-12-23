@@ -1,0 +1,215 @@
+#!/bin/sh
+# CarotOS fan denetimi: sicakliga gore pin 11'deki (PWM14_M1) fani surer.
+#   fan-control calis            servis dongusu (fan-control.service)
+#   fan-control durum            sicaklik ve fan hizi
+#   fan-control tam              fani %100 yapar (servis durunca guvenli taraf)
+#   fan-control ayarla           fanin donebildigi en dusuk hizi sorarak bulur, ayar dosyasina yazar
+#   fan-control dene YUZDE [HZ]  servisi durdurur, 10 sn bu ayarla dondurur, servisi geri baslatir
+# Sicaklik okunamazsa fan %100 olur. FAN_KOK yalnizca testler icindir (sahte /sys ve /etc).
+set -u
+KOK="${FAN_KOK:-}"
+AYAR="$KOK/etc/fan-control.conf"
+AYGIT="$KOK/sys/bus/platform/devices/febf0020.pwm/pwm"
+ISI="$KOK/sys/class/thermal"
+
+hata() { echo "fan-control: $*" >&2; }
+sayi() { case "$1" in ''|*[!0-9]*) return 1;; esac; [ ${#1} -le 7 ]; }
+
+# Dosya "source" edilmez: yalnizca bilinen adlar ve tam sayilar alinir.
+ayar_oku() {
+	ACILMA=60 DUSUS=10 TAM=75 EN_AZ_SURE=45 EN_DUSUK=100 FREKANS=25000 ARALIK=5 SENSOR=hepsi
+	if [ -r "$AYAR" ]; then
+		while IFS='=' read -r ad deger || [ -n "$ad" ]; do
+			deger="${deger%%#*}"
+			deger=$(echo "$deger" | tr -d ' \t\r')
+			case "$ad" in
+				ACILMA|DUSUS|TAM|EN_AZ_SURE|EN_DUSUK|FREKANS|ARALIK)
+					if sayi "$deger"; then
+						while :; do case "$deger" in 0?*) deger="${deger#0}";; *) break;; esac; done
+						eval "$ad=$deger"
+					else hata "$ad gecersiz, varsayilan kullaniliyor"; fi;;
+				SENSOR) case "$deger" in hepsi) SENSOR=hepsi;; thermal_zone[0-9]|thermal_zone[0-9][0-9]) SENSOR=$deger;;
+					*) hata "SENSOR gecersiz, hepsi kullaniliyor";; esac;;
+			esac
+		done < "$AYAR"
+	else
+		hata "$AYAR okunamadi, varsayilanlar kullaniliyor"
+	fi
+	if [ "$ACILMA" -lt 30 ] || [ "$ACILMA" -ge "$TAM" ] || [ "$TAM" -gt 85 ] || [ "$DUSUS" -lt 2 ] || [ "$DUSUS" -gt 25 ]; then
+		hata "sicakliklar tutarsiz (30 <= ACILMA < TAM <= 85, DUSUS 2-25 olmali), varsayilanlar kullaniliyor"
+		ACILMA=60 DUSUS=10 TAM=75
+	fi
+	if [ "$EN_DUSUK" -lt 1 ] || [ "$EN_DUSUK" -gt 100 ]; then hata "EN_DUSUK 1-100 olmali, 100 kullaniliyor"; EN_DUSUK=100; fi
+	if [ "$EN_AZ_SURE" -gt 600 ]; then hata "EN_AZ_SURE en cok 600 olmali, 45 kullaniliyor"; EN_AZ_SURE=45; fi
+	if [ "$FREKANS" -lt 20 ] || [ "$FREKANS" -gt 50000 ]; then hata "FREKANS 20-50000 olmali, 25000 kullaniliyor"; FREKANS=25000; fi
+	if [ "$ARALIK" -lt 1 ] || [ "$ARALIK" -gt 30 ]; then hata "ARALIK 1-30 olmali, 5 kullaniliyor"; ARALIK=5; fi
+	PERIYOT=$((1000000000 / FREKANS))
+}
+
+pwm_bul() {
+	PWM=""
+	for c in "$AYGIT"/pwmchip*; do
+		[ -d "$c" ] || continue
+		[ -d "$c/pwm0" ] || echo 0 > "$c/export" 2>/dev/null
+		i=0; while [ ! -w "$c/pwm0/period" ] && [ $i -lt 10 ]; do sleep 0.1; i=$((i+1)); done
+		[ -w "$c/pwm0/period" ] && PWM="$c/pwm0" && return 0
+	done
+	hata "PWM bulunamadi (carotos-fan-pwm overlay'i yuklu mu?)"; return 1
+}
+
+# Once sure 0, sonra periyot: cekirdek "sure > periyot" yazimini reddeder.
+pwm_hazirla() {
+	pwm_bul || return 1
+	if [ "$(cat "$PWM/period")" != "$PERIYOT" ] || [ "$(cat "$PWM/polarity")" != normal ]; then
+		[ "$(cat "$PWM/enable")" = 0 ] || echo 0 > "$PWM/enable" || return 1
+		[ "$(cat "$PWM/duty_cycle")" = 0 ] || echo 0 > "$PWM/duty_cycle" || return 1
+		echo "$PERIYOT" > "$PWM/period" || return 1
+		[ "$(cat "$PWM/polarity")" = normal ] || echo normal > "$PWM/polarity" || return 1
+	fi
+}
+
+hiz_yaz() {
+	echo $((PERIYOT * $1 / 100)) > "$PWM/duty_cycle" || return 1
+	[ "$(cat "$PWM/enable")" = 1 ] || echo 1 > "$PWM/enable"
+}
+
+# En yuksek gecerli sicaklik (milis derece) -> T; hicbiri okunamazsa basarisiz
+sicaklik() {
+	T=""
+	if [ "$SENSOR" = hepsi ]; then set -- "$ISI"/thermal_zone*; else set -- "$ISI/$SENSOR"; fi
+	for z in "$@"; do
+		t=""; read -r t 2>/dev/null < "$z/temp" || continue
+		sayi "$t" || continue
+		[ "$t" -ge 1000 ] && [ "$t" -le 150000 ] || continue
+		if [ -z "$T" ] || [ "$t" -gt "$T" ]; then T=$t; fi
+	done
+	[ -n "$T" ]
+}
+
+# Etkin sicaklik (milis derece) -> HIZ: ACILMA'da EN_DUSUK, TAM'da %100, arasi dogrusal
+egri() {
+	a=$((ACILMA*1000)); m=$((TAM*1000))
+	if [ "$1" -lt $a ]; then HIZ=0
+	elif [ "$1" -lt $m ]; then HIZ=$((EN_DUSUK + (100-EN_DUSUK) * ($1-a) / (m-a)))
+	else HIZ=100; fi
+}
+
+saat() { read -r s _ < /proc/uptime; s=${s%%.*}; }
+
+calis() {
+	ayar_oku; pwm_hazirla || exit 1
+	yenile=0; trap 'yenile=1' HUP; trap 'exit 0' TERM INT
+	etkin=0 simdiki=0 kor=0 acildi=0
+	hiz_yaz 0 || exit 1
+	while :; do
+		if [ $yenile = 1 ]; then yenile=0; ayar_oku; pwm_hazirla || exit 1; simdiki=-1; fi
+		if sicaklik; then
+			[ $kor = 0 ] || { hata "sicaklik yeniden okunuyor"; kor=0; }
+			# etkin: yukselirken hemen izler, duserken DUSUS derece geriden gelir
+			if [ "$T" -gt $etkin ]; then etkin=$T
+			elif [ "$T" -lt $((etkin - DUSUS*1000)) ]; then etkin=$((T + DUSUS*1000)); fi
+			egri $etkin
+		else
+			[ $kor = 1 ] || { hata "sicaklik okunamiyor, fan %100"; kor=1; }
+			HIZ=100
+		fi
+		saat
+		if [ "$HIZ" = 0 ] && [ "$simdiki" -gt 0 ] && [ $((s - acildi)) -lt "$EN_AZ_SURE" ]; then HIZ=$EN_DUSUK; fi
+		if [ "$HIZ" != "$simdiki" ]; then
+			if [ "$simdiki" -le 0 ] && [ "$HIZ" -gt 0 ]; then
+				acildi=$s
+				# Duran fani kaldirmak icin kisa tam guc
+				[ "$HIZ" = 100 ] || { hiz_yaz 100 || exit 1; sleep 2; }
+			fi
+			hiz_yaz "$HIZ" || exit 1
+			simdiki=$HIZ
+		fi
+		[ "${FAN_TEK:-0}" = 0 ] || return 0
+		sleep "$ARALIK"
+	done
+}
+
+bekle() { [ -n "$KOK" ] || sleep "$1"; }
+sor() {
+	while :; do
+		printf '%s [e/h]: ' "$1"; read -r c || return 2
+		case "$c" in [eE]*) return 0;; [hH]*) return 1;; esac
+	done
+}
+
+# $1 Hz'de fanin dondugu en dusuk yuzdeyi DIP'e yazar (bulunamazsa 100)
+tara() {
+	FREKANS=$1; PERIYOT=$((1000000000 / FREKANS)); DIP=100
+	pwm_hazirla || exit 1
+	for y in 80 65 50 40 30; do
+		hiz_yaz 100 || exit 1; bekle 3; hiz_yaz $y || exit 1
+		echo; echo "Hiz %$y ($FREKANS Hz). 6 saniye fana bak..."; bekle 6
+		r=0; sor "Fan duzgun donuyor mu?" || r=$?
+		[ $r != 2 ] || { echo "Yarida kesildi, ayar degismedi." >&2; exit 1; }
+		[ $r = 0 ] || break
+		DIP=$y
+	done
+}
+
+ayar_yaz() {
+	g="$AYAR.yeni"
+	sed -e "s/^EN_DUSUK=[0-9]*/EN_DUSUK=$1/" -e "s/^FREKANS=[0-9]*/FREKANS=$2/" "$AYAR" > "$g" && chmod 644 "$g" \
+		&& grep -q "^EN_DUSUK=$1\b" "$g" && grep -q "^FREKANS=$2\b" "$g" && mv "$g" "$AYAR" && return 0
+	rm -f "$g"; hata "$AYAR yazilamadi"; return 1
+}
+
+ayarla() {
+	ayar_oku; FREKANS=25000; PERIYOT=40000
+	pwm_hazirla && hiz_yaz 100 || exit 1
+	echo "Fan simdi tam hizda olmali."; bekle 3
+	sor "Donuyor mu?" || { echo "Fan tam hizda donmuyor: baglantiyi ve fan anahtarini (B konumu) kontrol et. Ayar degismedi."; exit 1; }
+	tara 25000; hz=25000 dip=$DIP
+	if [ $dip -gt 50 ]; then
+		echo; echo "Simdi dusuk frekans deneniyor."
+		tara 100
+		if [ $DIP -lt $dip ]; then
+			r=0; sor "Bu frekansta rahatsiz eden bir ses var mi?" || r=$?
+			[ $r != 1 ] || { hz=100 dip=$DIP; }
+		fi
+	fi
+	# Fan isinip yaslaninca durmasin diye pay
+	[ $dip -ge 90 ] && dip=100 || dip=$((dip + 10))
+	ayar_yaz $dip $hz || exit 1
+	echo
+	if [ $dip = 100 ]; then echo "Sonuc: bu fan yavaslatilamiyor. Yalnizca acilip kapanacak (%100)."
+	else echo "Sonuc: en dusuk hiz %$dip, $hz Hz. Sicaklik arttikca %100'e cikacak."; fi
+}
+
+durum() {
+	ayar_oku
+	if sicaklik; then echo "sicaklik: $((T/1000)) C ($SENSOR)"; else echo "sicaklik: okunamadi"; fi
+	for p in "$AYGIT"/pwmchip*/pwm0; do
+		[ -r "$p/period" ] || { echo "fan: PWM hazir degil (servis calismiyor ya da overlay yuklu degil)"; return 1; }
+		per=$(cat "$p/period"); d=$(cat "$p/duty_cycle"); e=$(cat "$p/enable")
+		[ "$per" -gt 0 ] || per=1000000000
+		[ "$e" = 1 ] || d=0
+		echo "fan: %$((d * 100 / per)), $((1000000000 / per)) Hz"
+	done
+}
+
+root_iste() { [ -n "$KOK" ] || [ "$(id -u)" = 0 ] || { echo "Yonetici yetkisi gerekir: sudo fan-control $1" >&2; exit 1; }; }
+
+case "${1:-calis}" in
+	calis) root_iste calis; calis;;
+	durum) durum;;
+	tam) root_iste tam; ayar_oku; pwm_hazirla && hiz_yaz 100;;
+	ayarla)
+		root_iste ayarla
+		[ -n "$KOK" ] || { trap 'systemctl start fan-control.service' EXIT; trap 'exit 130' INT TERM; systemctl stop fan-control.service; }
+		ayarla;;
+	dene)
+		root_iste "dene 40"
+		sayi "${2:-}" && [ "$2" -le 100 ] || { echo "Kullanim: sudo fan-control dene YUZDE [HZ]" >&2; exit 2; }
+		h="${3:-}"; [ -z "$h" ] || { sayi "$h" && [ "$h" -ge 20 ] && [ "$h" -le 50000 ]; } || { echo "HZ 20-50000 olmali" >&2; exit 2; }
+		[ -n "$KOK" ] || { trap 'systemctl start fan-control.service' EXIT; trap 'exit 130' INT TERM; systemctl stop fan-control.service; }
+		ayar_oku; [ -z "$h" ] || { FREKANS=$h; PERIYOT=$((1000000000 / h)); }
+		pwm_hazirla && hiz_yaz 100 && sleep 1 && hiz_yaz "$2" || exit 1
+		echo "Fan 10 saniye: %$2, $FREKANS Hz. Donuyor mu, ses var mi bak."
+		[ -n "$KOK" ] || sleep 10;;
+	*) echo "Kullanim: fan-control calis|durum|tam|ayarla|dene YUZDE [HZ]" >&2; exit 2;;
+esac

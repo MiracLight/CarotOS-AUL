@@ -111,7 +111,7 @@ olc = T / max(lg.size); lg = lg.resize((round(lg.size[0] * olc), round(lg.size[1
 on.alpha_composite(lg, (15 * K, orta - lg.size[1] // 2))
 dr = ImageDraw.Draw(on)
 font = ImageFont.truetype(font_yol, 13 * K)
-metin, aralik = "MENÜ", 1.6 * K
+metin, aralik = "MENU", 1.6 * K
 x = 46 * K
 bb = font.getbbox("MENU")                 # nokta (umlaut) haric buyuk harf yuksekligiyle ortala
 ty = orta - (bb[3] - bb[1]) // 2 - bb[1]

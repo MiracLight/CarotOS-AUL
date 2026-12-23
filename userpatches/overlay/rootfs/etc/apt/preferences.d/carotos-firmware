@@ -2,6 +2,6 @@
 # Biri kurulursa apt armbian-firmware'i KALDIRIR ve Mali GPU firmware'i silinir: GPU calismaz.
 # (2026-12-17 kartta yasandi: "apt install firmware-realtek" -> GPU gitti.)
 # Eksik Realtek Bluetooth firmware'leri imaja ayrica eklendi: /lib/firmware/rtl_bt
-Package: firmware-realtek linux-firmware firmware-brcm80211 firmware-ralink firmware-samsung
+Package: firmware-realtek linux-firmware firmware-brcm80211 firmware-ralink firmware-samsung firmware-misc-nonfree
 Pin: version *
 Pin-Priority: -1

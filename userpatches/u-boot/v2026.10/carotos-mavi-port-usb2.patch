@@ -1,0 +1,33 @@
+From: CarotOS AUL
+Subject: [PATCH] arm: dts: rockchip: orangepi-5: blue USB 3.0 port at USB 2.0 in U-Boot
+
+diff --git a/arch/arm/dts/rk3588s-orangepi-5-u-boot.dtsi b/arch/arm/dts/rk3588s-orangepi-5-u-boot.dtsi
+index 12a92c0..82d46d8 100644
+--- a/arch/arm/dts/rk3588s-orangepi-5-u-boot.dtsi
++++ b/arch/arm/dts/rk3588s-orangepi-5-u-boot.dtsi
+@@ -5,6 +5,7 @@
+ / {
+ 	chosen {
+ 		u-boot,spl-boot-order = "same-as-spl", &sdmmc;
++		carotos,not = "CarotOS: mavi port USB 2.0";
+ 	};
+ };
+ 
+@@ -19,3 +20,17 @@
+ 		bootph-some-ram;
+ 	};
+ };
++
++/*
++ * CarotOS AUL: the blue USB 3.0 Type-A port is used only at USB 2.0 speed
++ * inside U-Boot. Its SuperSpeed lanes belong to usb_host2_xhci, its USB 2.0
++ * lanes to usb_host1_ehci. Some USB 3.0 SATA bridges (e.g. Realtek RTL9201)
++ * are never found by U-Boot over SuperSpeed, although Linux uses them at
++ * 5 Gbps and the same disk boots when forced to USB 2.0 (USB 2.0 extension
++ * cable). With the SuperSpeed controller disabled here, devices connect over
++ * USB 2.0 and boot. Linux uses its own device tree, so the port is still
++ * USB 3.0 after boot. Only U-Boot's control device tree is changed.
++ */
++&usb_host2_xhci {
++	status = "disabled";
++};

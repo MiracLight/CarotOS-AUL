@@ -109,6 +109,11 @@ STRINGS = {
     "when_to_use": {"tr": "Ne zaman kullanılır", "en": "When to use it"},
     "example": {"tr": "Örnek", "en": "Example"},
     "not_found": {"tr": "'{cmd}' sistemde bulunamadı.", "en": "'{cmd}' was not found on the system."},
+    "arac_yok": {"tr": "'{cmd}' kurulu değil. \"Mağaza'da aç\" düğmesiyle kurabilirsin.",
+                 "en": "'{cmd}' is not installed. Use \"Open in Store\" to install it."},
+    "kur_hint": {"tr": "Bu araç henüz kurulu değil. Mağaza'dan kurabilirsin; kurulunca burada hemen kullanılabilir.",
+                 "en": "This tool is not installed yet. Install it from the Store; it is ready here right after."},
+    "kur_ac": {"tr": "Mağaza'da aç", "en": "Open in Store"},
     "build_error": {"tr": "Komut oluşturulamadı: {err}", "en": "Could not build command: {err}"},
     "finished": {"tr": "Bitti — çıkış kodu {code}", "en": "Finished — exit code {code}"},
     "stopped": {"tr": "Durduruldu", "en": "Stopped"},
@@ -341,6 +346,61 @@ def resolve_binary(name):
     return None
 
 
+MAGAZA = "/opt/carotos/magaza/carotos-magaza.py"
+
+
+def arac_ikili(tool):
+    """Aracin asil calistirdigi program adi (build'in ilk dolu elemani)."""
+    try:
+        for c in tool["build"]({}):
+            if c:
+                return c
+    except Exception:  # noqa: BLE001
+        pass
+    return tool["name"]
+
+
+def arac_kurulu(tool):
+    """Arac bu sistemde kurulu mu? (Mağaza'dan kurulanlar imajda gelmeyebilir.)"""
+    return resolve_binary(arac_ikili(tool)) is not None
+
+
+NET_DIZINI = "/sys/class/net"
+
+
+def ag_arayuzleri():
+    """Sistemdeki ag arayuzleri (lo haric), sirali."""
+    try:
+        return sorted(a for a in os.listdir(NET_DIZINI) if a != "lo")
+    except OSError:
+        return []
+
+
+def varsayilan_arayuz():
+    """Bagli (operstate=up) kablolu arayuz, yoksa bagli kablosuz, yoksa ilk arayuz.
+    Hic yoksa "any" (tcpdump/tshark tum arayuzleri dinler). Kartta adlar eth0 degil
+    olabilir; Wi-Fi adlari wlan_normal/wlan_monitor (udev kurali)."""
+    adlar = ag_arayuzleri()
+
+    def bagli(a):
+        try:
+            with open(os.path.join(NET_DIZINI, a, "operstate"), encoding="ascii") as d:
+                return d.read().strip() == "up"
+        except OSError:
+            return False
+
+    kablosuz = [a for a in adlar if os.path.isdir(os.path.join(NET_DIZINI, a, "wireless"))]
+    kablolu = [a for a in adlar if a not in kablosuz and os.path.exists(os.path.join(NET_DIZINI, a, "device"))]
+    for grup in (kablolu, kablosuz, adlar):
+        for a in grup:
+            if bagli(a):
+                return a
+    return (kablolu or kablosuz or adlar or ["any"])[0]
+
+
+VARSAYILAN_ARAYUZ = varsayilan_arayuz()
+ARAYUZ_ORNEK = ", ".join(ag_arayuzleri()[:4]) or "eth0, wlan0"
+
 TOOLS = [
     {
         "name": "nmap",
@@ -385,11 +445,11 @@ TOOLS = [
             "tr": "Bir bağlantının gerçekten ne trafiği ürettiğini kendi gözünle görmek istediğinde.",
             "en": "When you want to see with your own eyes what traffic a connection produces.",
         },
-        "example": {"tr": "eth0 üzerinde 50 paket yakala", "en": "Capture 50 packets on eth0"},
+        "example": {"tr": f"{VARSAYILAN_ARAYUZ} üzerinde 50 paket yakala", "en": f"Capture 50 packets on {VARSAYILAN_ARAYUZ}"},
         "needs_root": True,
         "fields": [
-            ("iface", {"tr": "Arayüz", "en": "Interface"}, "text", "eth0",
-             {"tr": "örn. eth0, wlan0", "en": "e.g. eth0, wlan0"}),
+            ("iface", {"tr": "Arayüz", "en": "Interface"}, "text", VARSAYILAN_ARAYUZ,
+             {"tr": f"bu sistemde: {ARAYUZ_ORNEK}", "en": f"on this system: {ARAYUZ_ORNEK}"}),
             ("count", {"tr": "Paket sayısı", "en": "Packet count"}, "text", "50", None),
             ("filter", {"tr": "Filtre (opsiyonel)", "en": "Filter (optional)"}, "text", "",
              {"tr": "örn. port 80", "en": "e.g. port 80"}),
@@ -398,7 +458,7 @@ TOOLS = [
         # yazimlar calismaya devam etsin) TEK arguman olarak '--' ardindan verilir; tcpdump
         # ifadeyi kendisi ayristirir. Boylece filtreye yazilan '-z', '-w' hicbir zaman
         # secenek olarak okunmaz (G-01).
-        "build": lambda v: ["tcpdump", "-i", _v(v, "iface", "eth0"), "-c", _v(v, "count", "50")]
+        "build": lambda v: ["tcpdump", "-i", _v(v, "iface", VARSAYILAN_ARAYUZ), "-c", _v(v, "count", "50")]
         + (["--", " ".join(shlex.split(_v(v, "filter")))] if _v(v, "filter") else []),
         "requires": ["iface"],
         "sayi_alanlari": ["count"],
@@ -414,14 +474,14 @@ TOOLS = [
             "tr": "tcpdump'tan daha okunur, protokol bazında ayrıştırılmış çıktı istediğinde.",
             "en": "When you want output that's more readable and dissected per protocol than tcpdump.",
         },
-        "example": {"tr": "eth0 üzerinde 50 paket çözümle", "en": "Dissect 50 packets on eth0"},
+        "example": {"tr": f"{VARSAYILAN_ARAYUZ} üzerinde 50 paket çözümle", "en": f"Dissect 50 packets on {VARSAYILAN_ARAYUZ}"},
         "needs_root": True,
         "fields": [
-            ("iface", {"tr": "Arayüz", "en": "Interface"}, "text", "eth0",
-             {"tr": "örn. eth0, wlan0", "en": "e.g. eth0, wlan0"}),
+            ("iface", {"tr": "Arayüz", "en": "Interface"}, "text", VARSAYILAN_ARAYUZ,
+             {"tr": f"bu sistemde: {ARAYUZ_ORNEK}", "en": f"on this system: {ARAYUZ_ORNEK}"}),
             ("count", {"tr": "Paket sayısı", "en": "Packet count"}, "text", "50", None),
         ],
-        "build": lambda v: ["tshark", "-i", _v(v, "iface", "eth0"), "-c", _v(v, "count", "50")],
+        "build": lambda v: ["tshark", "-i", _v(v, "iface", VARSAYILAN_ARAYUZ), "-c", _v(v, "count", "50")],
         "requires": ["iface"],
         "sayi_alanlari": ["count"],
     },
@@ -666,7 +726,20 @@ class ToolPage(Gtk.Box):
         self._build_fields()
         self.root_hint_kutu, self.root_hint = tema.not_kutusu("", "uyari")
         self.root_hint_kutu.set_no_show_all(True)
+        # no_show_all kutuda show_all() hicbir sey yapmaz; ici burada bir kez gosterilir,
+        # retranslate yalnizca kutuyu acip kapatir.
+        self.root_hint.show()
         fic.pack_start(self.root_hint_kutu, False, False, 4)
+        # Kurulu olmayan arac (Mağaza'dan kurulur): bilgi kutusu + "Mağaza'yı aç" dugmesi
+        self.kur_kutu, self.kur_hint = tema.not_kutusu("", "bilgi")
+        self.kur_btn = tema.dugme("", "ana", self._magaza_ac)
+        self.kur_btn.set_valign(Gtk.Align.CENTER)
+        self.kur_btn.set_margin_end(10)
+        self.kur_kutu.pack_end(self.kur_btn, False, False, 0)
+        self.kur_kutu.set_no_show_all(True)
+        self.kur_hint.show()
+        self.kur_btn.show_all()
+        fic.pack_start(self.kur_kutu, False, False, 4)
         btn_row = Gtk.Box(spacing=8)
         self.run_btn = tema.dugme("", "ana", lambda: self.run(False))
         self.root_btn = tema.dugme("", None, lambda: self.run(True))
@@ -758,14 +831,26 @@ class ToolPage(Gtk.Box):
         self.clear_btn.set_label(T("clear", lang))
         self.explain_btn.set_label(T("explain", lang))
         self.explain_btn.set_tooltip_text(T("explain_tip", lang))
+        self.kur_hint.set_text(T("kur_hint", lang))
+        self.kur_btn.set_label(T("kur_ac", lang))
         if t.get("needs_root"):
             self.root_hint.set_text(T("root_hint", lang))
             self.root_hint_kutu.set_visible(True)
-            self.root_hint_kutu.show_all()
             self.root_btn.set_visible(True)
         else:
             self.root_hint_kutu.set_visible(False)
             self.root_btn.set_visible(bool(t.get("root_optional")))
+        self.kurulum_durumu_guncelle()
+
+    def kurulum_durumu_guncelle(self):
+        """Arac kurulu mu? Degilse Mağaza kutusu gorunur, calistirma dugmeleri pasif
+        (form ve Acikla calisir). Sayfa secilince ve pencereye donulunce yeniden bakilir:
+        Mağaza'dan kurulan arac panel kapatilmadan kullanilabilir."""
+        kurulu = arac_kurulu(self.tool)
+        self.kur_kutu.set_visible(not kurulu)
+        if self.process is None or self.process.poll() is not None:  # calisirken dokunma
+            self.run_btn.set_sensitive(kurulu)
+            self.root_btn.set_sensitive(kurulu)
 
     def _collect(self):
         values = {}
@@ -817,13 +902,14 @@ class ToolPage(Gtk.Box):
             resolved = yetkili.sistem_yolu(cmd[0])
             pkexec = yetkili.sistem_yolu("pkexec")
             if resolved is None or pkexec is None:
-                self.append(f"[!] {T('not_found', lang, cmd=cmd[0] if resolved is None else 'pkexec')}\n")
+                anahtar = "arac_yok" if resolved is None else "not_found"
+                self.append(f"[!] {T(anahtar, lang, cmd=cmd[0] if resolved is None else 'pkexec')}\n")
                 return
             cmd = [pkexec, resolved] + cmd[1:]
         else:
             resolved = resolve_binary(cmd[0])
             if resolved is None:
-                self.append(f"[!] {T('not_found', lang, cmd=cmd[0])}\n")
+                self.append(f"[!] {T('arac_yok', lang, cmd=cmd[0])}\n")
                 return
             cmd[0] = resolved
         self.run_as_root = as_root
@@ -848,6 +934,17 @@ class ToolPage(Gtk.Box):
 
     def explain(self):
         self.output_buffer.set_text(self.explain_text())
+
+    def _magaza_ac(self, *_):
+        paket = ["--paket", self.tool["name"]]
+        for komut in ([sys.executable, MAGAZA] + paket, [MAGAZA] + paket, ["gtk-launch", "carotos-magaza"]):
+            try:
+                subprocess.Popen(komut, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+                return
+            except OSError:
+                continue
+        self.append(f"[!] {T('not_found', self.app.lang, cmd='Mağaza')}\n")
 
     def _etik_onay(self, values):
         """Baska bir sisteme dokunabilecek araclarda hedefi siniflar; yerel
@@ -1252,6 +1349,7 @@ class PanelApp(Gtk.Window):
         self.settings_page = SettingsPage(self)
         self.pages["__settings__"] = self.settings_page
 
+        self.connect("notify::is-active", self._etkin_oldu)
         self.retranslate()
         self.show_all()
         self.bar.hide()
@@ -1266,7 +1364,16 @@ class PanelApp(Gtk.Window):
             self.kabuk.baslik_ayarla(T("settings", self.lang), T("settings_desc", self.lang))
         else:
             self.kabuk.baslik_ayarla(sayfa.tool["name"], sayfa.tool["tagline"][self.lang])
+            sayfa.kurulum_durumu_guncelle()
         self.kabuk.icerik(sayfa)
+
+    def _etkin_oldu(self, *_):
+        """Pencereye donulunce (ör. Mağaza'dan kurulumdan sonra) acik sayfayi tazele."""
+        if not self.is_active():
+            return
+        sayfa = self.pages.get(getattr(self, "aktif", None))
+        if sayfa is not None and hasattr(sayfa, "kurulum_durumu_guncelle"):
+            sayfa.kurulum_durumu_guncelle()
 
     def _kapaniyor(self, *_):
         # Pencere kapaninca yetkisiz calisan araclar da durur (G-11); ayri oturumda

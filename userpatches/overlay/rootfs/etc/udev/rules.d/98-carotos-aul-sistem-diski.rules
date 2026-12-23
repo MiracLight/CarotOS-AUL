@@ -1,4 +1,5 @@
-# CarotOS-AUL: sistemin kendi diski (Armbian etiketi armbi_*) udisks/PCManFM'de "cikarilabilir aygit"
-# olarak gorunmesin (USB bellekten acilan sistemde yanlislikla "Guvenle kaldir" denenmesin).
-# Baglanmasini engellemez; yalnizca udisks2'den gizler. 99-carotos-aul-usb.rules ayni etiketi zaten atliyor.
-ENV{ID_FS_LABEL}=="armbi_*", ENV{UDISKS_IGNORE}="1"
+# CarotOS-AUL: calisan sistemin kendi diski udisks/PCManFM'de "cikarilabilir aygit" olarak gorunmesin
+# (USB'den acilan sistemde yanlislikla "Guvenle kaldir" denenmesin). Baglanmasini engellemez.
+# Yalnizca gercek kok disk gizlenir: takilan BASKA bir CarotOS/Armbian diski (ayni armbi_* etiketi) dosya
+# yoneticisinde gorunur ve tiklayinca baglanir. 99-carotos-aul-usb.rules onu kendiliginden baglamaz.
+ENV{ID_FS_LABEL}=="armbi_*", PROGRAM=="/usr/local/lib/carotos-aul/kok-diski %M:%m", ENV{UDISKS_IGNORE}="1"

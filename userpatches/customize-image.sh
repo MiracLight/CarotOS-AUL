@@ -188,7 +188,8 @@ BACKSPACE="guess"
 	MatchIsKeyboard "on"
 	Option "XkbLayout" "tr"
 EndSection
-' \n		> "${HEDEF:-}/etc/X11/xorg.conf.d/00-keyboard.conf"
+' \
+		> "${HEDEF:-}/etc/X11/xorg.conf.d/00-keyboard.conf"
 
 	# 3c) Bellek (hedef: masaustunde <=250 MB). 2026-12-09 donanim olcumu 456 MB idi.
 	# - rsyslog kapatilir: journald zaten tutuyor; ikisi ayni kayitlari ramlog'a (RAM) cift yaziyordu.
@@ -274,13 +275,13 @@ ForwardToSyslog=no
 		[ -f "${HEDEF:-}/usr/share/icons/hicolor/${s}x${s}/status/carotos-tepsi-ag-$a.png" ] || { echo "HATA: ag simgesi yok: ${s}px $a" >&2; exit 1; }
 	done; done
 	# Hafif Mod / Konfor Modu + Magaza Servisler
-	[ -f "${HEDEF:-}/opt/carotos/ortak/servisler.py" ] || { echo "HATA: /opt/carotos/ortak/servisler.py yok" >&2; exit 1; }
+	[ -f "${HEDEF:-}/opt/carotos/ortak/carotos_servisler.py" ] || { echo "HATA: /opt/carotos/ortak/carotos_servisler.py yok" >&2; exit 1; }
 	[ -x "${HEDEF:-}/usr/local/bin/carotos-mod" ] || { echo "HATA: carotos-mod yok ya da calistirilabilir degil" >&2; exit 1; }
 	[ -f "${HEDEF:-}/etc/skel/.config/carotos/masaustu-kapali" ] || { echo "HATA: varsayilan Hafif Mod bayragi (skel masaustu-kapali) yok" >&2; exit 1; }
 	grep -qx 'hafif' "${HEDEF:-}/etc/skel/.config/carotos/mod" || { echo "HATA: skel mod dosyasi 'hafif' degil" >&2; exit 1; }
 	WPH=$(sed -n 's/^DesktopBackgroundImage="\(.*\)"$/\1/p' "${HEDEF:-}/etc/skel/.config/icewm/prefoverride")
 	[ -n "$WPH" ] && [ -f "${HEDEF:-}$WPH" ] || { echo "HATA: Hafif Mod duvar kagidi (skel icewm prefoverride) yok: $WPH" >&2; exit 1; }
-	python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import servisler; assert servisler.PAKET_IZINLI and servisler.mod_oku' "${HEDEF:-}/opt/carotos/ortak" || { echo "HATA: servisler.py yuklenemiyor" >&2; exit 1; }
+	python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import carotos_servisler as servisler; assert servisler.PAKET_IZINLI and servisler.mod_oku' "${HEDEF:-}/opt/carotos/ortak" || { echo "HATA: servisler.py yuklenemiyor" >&2; exit 1; }
 	# Performans (kart olcumu 2026-12-17): carotos-performans.service armbian-hardware-optimize'dan sonra
 	[ -x "${HEDEF:-}/usr/local/bin/carotos-performans" ] || { echo "HATA: carotos-performans yok" >&2; exit 1; }
 	[ "$(readlink "${HEDEF:-}/etc/systemd/system/multi-user.target.wants/carotos-performans.service")" = "../carotos-performans.service" ] || { echo "HATA: carotos-performans.service etkin degil" >&2; exit 1; }
@@ -290,8 +291,32 @@ ForwardToSyslog=no
 	[ -f "${HEDEF:-}/etc/xdg/picom/carotos.conf" ] && grep -q 'backend = "glx"' "${HEDEF:-}/etc/xdg/picom/carotos-gpu.conf" || { echo "HATA: picom ayarlari eksik" >&2; exit 1; }
 	python3 -I -c 'import struct,sys;d=open(sys.argv[1],"rb").read(24);sys.exit(0 if struct.unpack(">II",d[16:24])[1]==39 else 1)' "${HEDEF:-}/usr/share/icewm/themes/CarotOS/taskbar/start.png" \
 		|| { echo "HATA: start.png yuksekligi 39 degil (panel 44 px olmaz, cizgiler kayar)" >&2; exit 1; }
+	# Bluetooth kulaklik (BlueALSA): hizmet yalniz a2dp-source ile calisir, cikis gecisi carotos-tepsi'de
+	# baslat menusu 11 dilde: her adin cevirisi tanimli olmali, IceWM temasinda Cince/Japonca ve Hintce tipler olmali
+	python3 -IB - "${HEDEF:-}" <<-'MENU' || { echo "HATA: baslat menusu cevirisi eksik (/opt/carotos/ortak/menu_dili.py)" >&2; exit 1; }
+	import sys
+	kok = sys.argv[1]
+	sys.path.insert(0, kok + "/opt/carotos/ortak")
+	import dil, menu_dili
+	kotu = [ad for d in menu_dili.DOSYALAR for ad in menu_dili.bilinmeyenler(open(kok + "/etc/X11/icewm/" + d, encoding="utf-8").read())]
+	kotu += [k + ": " + m["en"] for m in menu_dili.ADLAR.values() for k in ("de", "ru", "es", "pt", "fr", "ar", "ja", "zh", "hi") if dil.ceviri(m["en"], k) is None]
+	if kotu:
+	    print("cevrilmemis:", kotu, file=sys.stderr)
+	sys.exit(1 if kotu else 0)
+	MENU
+	grep -q '^MenuFontNameXft=.*Droid Sans Fallback.*Lohit Devanagari' "${HEDEF:-}/usr/share/icewm/themes/CarotOS/default.theme" || { echo "HATA: IceWM temasinda Cince/Japonca/Hintce yazi tipi yok" >&2; exit 1; }
+	grep -q 'ortak/menu_dili.py' "${HEDEF:-}/usr/local/bin/carotos-oturum" || { echo "HATA: carotos-oturum menu dilini uygulamiyor" >&2; exit 1; }
+	grep -qx 'ExecStart=/usr/bin/bluealsa -S -p a2dp-source --keep-alive=5' "${HEDEF:-}/etc/systemd/system/bluealsa.service.d/carotos.conf" || { echo "HATA: bluealsa.service.d/carotos.conf yok ya da eski" >&2; exit 1; }
+	grep -q 'class BtSesIzleyici' "${HEDEF:-}/usr/local/lib/carotos-tepsi/carotos_tepsi.py" || { echo "HATA: carotos-tepsi eski (Bluetooth ses cikisi yok)" >&2; exit 1; }
 	if [ -z "${HEDEF:-}" ]; then
 		[ -x /usr/bin/fastfetch ] || { echo "HATA: /usr/bin/fastfetch yok" >&2; exit 1; }
+		for k in bluealsa bluealsa-cli; do command -v "$k" >/dev/null 2>&1 || { echo "HATA: $k yok (bluez-alsa-utils)" >&2; exit 1; }; done
+		ls /usr/lib/aarch64-linux-gnu/alsa-lib/libasound_module_{pcm,ctl}_bluealsa.so >/dev/null 2>&1 || { echo "HATA: ALSA BlueALSA eklentisi yok (libasound2-plugin-bluez)" >&2; exit 1; }
+		# bluealsa-aplay: telefondan gelen sesi calar; kullanilmiyor
+		systemctl disable bluealsa-aplay.service >/dev/null 2>&1 || true
+		systemctl enable bluealsa.service >/dev/null 2>&1 || { echo "HATA: bluealsa.service etkinlestirilemedi" >&2; exit 1; }
+		[ -L /etc/systemd/system/bluetooth.target.wants/bluealsa.service ] || { echo "HATA: bluealsa.service bluetooth.target'a bagli degil" >&2; exit 1; }
+		[ ! -e /etc/systemd/system/bluetooth.target.wants/bluealsa-aplay.service ] || { echo "HATA: bluealsa-aplay hala etkin" >&2; exit 1; }
 		for k in amixer aplay alsamixer rfkill bluetoothctl lxterminal; do command -v "$k" >/dev/null 2>&1 || { echo "HATA: $k yok (carotos-tepsi gerektirir)" >&2; exit 1; }; done
 		! dpkg -s volumeicon-alsa >/dev/null 2>&1 || { echo "HATA: volumeicon-alsa hala kurulu" >&2; exit 1; }
 		ls /usr/lib/aarch64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders/libpixbufloader*svg* >/dev/null 2>&1 || { echo "HATA: GTK SVG yukleyicisi (librsvg2-common) yok" >&2; exit 1; }
@@ -439,15 +464,100 @@ assert "tuigreet" in c and "carotos-oturum" in c
 		[ -f /usr/lib/aarch64-linux-gnu/pkcs11/p11-kit-trust.so ] || { echo "HATA: p11-kit-trust.so yok (p11-kit-modules)" >&2; exit 1; }
 	fi
 
-	# 3e) U-Boot hub yamasi (userpatches/u-boot/v2026.04/carotos-usb-hub-bekleme.patch) ve SPI araci.
-	# Kart U-Boot'u SPI NOR'dan okur; yamali U-Boot ancak 'sudo carotos-spi-guncelle' ile SPI'ya yazilinca etkili olur.
+	# 3e) U-Boot: Armbian 2026.10 (kartin SPI'sinda calisan surumle ayni taban) + mavi port USB 2.0 yamasi
+	# (userpatches/u-boot/v2026.10/carotos-mavi-port-usb2.patch) ve SPI araci. Kart U-Boot'u SPI NOR'dan okur;
+	# yamali U-Boot ancak 'sudo carotos-spi-guncelle' ile SPI'ya yazilinca etkili olur.
+	# Test kokunde (HEDEF) dosya varsa o da denetlenir.
 	[ -x "${HEDEF:-}/usr/local/sbin/carotos-spi-guncelle" ] || { echo "HATA: carotos-spi-guncelle yok ya da calistirilabilir degil" >&2; exit 1; }
-	if [ -z "${HEDEF:-}" ]; then
-		UB=/usr/lib/linux-u-boot-current-orangepi5/u-boot-rockchip-spi.bin
+	UB="${HEDEF:-}/usr/lib/linux-u-boot-current-orangepi5/u-boot-rockchip-spi.bin"
+	if [ -z "${HEDEF:-}" ] || [ -f "$UB" ]; then
 		[ -f "$UB" ] || { echo "HATA: $UB yok" >&2; exit 1; }
-		grep -qa "CarotOS: harici USB hub" "$UB" || { echo "HATA: U-Boot SPI imaji CarotOS hub yamasini icermiyor" >&2; exit 1; }
-		command -v flashcp >/dev/null || { echo "HATA: flashcp yok (mtd-utils)" >&2; exit 1; }
+		grep -qa "CarotOS: mavi port USB 2.0" "$UB" || { echo "HATA: U-Boot SPI imaji CarotOS mavi port yamasini icermiyor" >&2; exit 1; }
+		grep -qa "U-Boot 2026\.10" "$UB" || { echo "HATA: U-Boot SPI imaji 2026.10 degil (kartin SPI'sindaki surum)" >&2; exit 1; }
+		if grep -qa "U-Boot 2026\.04" "$UB"; then echo "HATA: U-Boot SPI imajinda 2026.04 izi var (eski surume dusurulmez)" >&2; exit 1; fi
+		grep -q 'IMZA="CarotOS: mavi port USB 2.0"' "${HEDEF:-}/usr/local/sbin/carotos-spi-guncelle" || { echo "HATA: carotos-spi-guncelle eski imzayi bekliyor" >&2; exit 1; }
+		if [ -z "${HEDEF:-}" ]; then command -v flashcp >/dev/null || { echo "HATA: flashcp yok (mtd-utils)" >&2; exit 1; }; fi
 	fi
+
+	# 3y) Cyberdeck donanimi: fan (pin 11 PWM14), guc dugmesi, Wi-Fi adlari, mDNS, firmware (2026-12-19).
+	[ -f "${HEDEF:-}/boot/overlay-user/carotos-fan-pwm.dtbo" ] || { echo "HATA: carotos-fan-pwm.dtbo yok" >&2; exit 1; }
+	grep -q '^user_overlays=.*carotos-fan-pwm' "$AE" || sed -i 's/^user_overlays=.*/& carotos-fan-pwm/' "$AE"
+	grep -qx 'user_overlays=.*carotos-otg-host.*carotos-fan-pwm.*' "$AE" || { echo "HATA: user_overlays'e fan overlay'i yazilamadi" >&2; exit 1; }
+	[ -x "${HEDEF:-}/usr/local/bin/fan-control" ] && sh -n "${HEDEF:-}/usr/local/bin/fan-control" || { echo "HATA: fan-control yok ya da bozuk" >&2; exit 1; }
+	[ -f "${HEDEF:-}/etc/fan-control.conf" ] || { echo "HATA: fan-control.conf yok" >&2; exit 1; }
+	[ "$(readlink "${HEDEF:-}/etc/systemd/system/multi-user.target.wants/fan-control.service")" = "../fan-control.service" ] || { echo "HATA: fan-control.service etkin degil" >&2; exit 1; }
+	grep -qx 'HandlePowerKey=poweroff' "${HEDEF:-}/etc/systemd/logind.conf.d/carotos-guc-dugmesi.conf" || { echo "HATA: guc dugmesi ayari yok" >&2; exit 1; }
+	[ "$(grep -c '^ACTION.*NAME="wlan_' "${HEDEF:-}/etc/udev/rules.d/70-carotos-wifi-ad.rules")" = 2 ] || { echo "HATA: Wi-Fi ad kurallari eksik" >&2; exit 1; }
+	if [ -z "${HEDEF:-}" ]; then
+		for k in sensors stress-ng iwconfig iw gpioinfo avahi-daemon; do command -v "$k" >/dev/null 2>&1 || { echo "HATA: $k yok" >&2; exit 1; }; done
+		for s in ssh avahi-daemon fan-control; do systemctl is-enabled --quiet "$s.service" || { echo "HATA: $s.service etkin degil" >&2; exit 1; }; done
+		for f in rt2870.bin rtw88/rtw8821a_fw.bin rtl_bt/rtl8761bu_fw.bin rtl_bt/rtl8761bu_config.bin; do
+			[ -s "/usr/lib/firmware/$f" ] || { echo "HATA: firmware yok: $f" >&2; exit 1; }
+		done
+	fi
+
+	[ -x "${HEDEF:-}/usr/local/lib/carotos-aul/kok-diski" ] && grep -q 'kok-diski %M:%m' "${HEDEF:-}/etc/udev/rules.d/98-carotos-aul-sistem-diski.rules" || { echo "HATA: sistem diski kurali eksik" >&2; exit 1; }
+	# Poligon: ortak/ icindeki bir modul Poligon'un kendi modulunu golgelememeli (18-19 imajlarinda ogrenci uygulamasi acilmiyordu)
+	for m in "${HEDEF:-}"/opt/carotos/ortak/*.py; do m=$(basename "$m" .py)
+		for d in "${HEDEF:-}"/opt/carotos/*/; do case "$d" in */ortak/) continue;; esac
+			[ ! -e "$d$m.py" ] && [ ! -d "$d$m" ] || { echo "HATA: ad cakismasi: ortak/$m.py ile $d$m" >&2; exit 1; }
+		done
+	done
+
+	# 3z) Ani guc kesintisine dayanikli acilis (2026-12-19: kart armbianEnv.txt okunamadigi icin acilmadi).
+	# a) boot.cmd yedek kok disk: kaynak userpatches/bootscripts/boot-rockchip64.cmd
+	BC="${HEDEF:-}/boot/boot.cmd"
+	grep -q 'setenv rootdev "PARTUUID=\${kok_partuuid}"' "$BC" || { echo "HATA: boot.cmd yedek kok disk ayarini icermiyor: $BC" >&2; exit 1; }
+	# b) Armbian'in armbianEnv.txt'yi her acilista yeniden yazan islevi bizimkiyle degistirilir
+	HO="${HEDEF:-}/usr/lib/armbian/armbian-hardware-optimization"
+	[ -f "${HEDEF:-}/usr/local/lib/carotos-aul/usb-quirks.sh" ] || { echo "HATA: usb-quirks.sh yok" >&2; exit 1; }
+	if [ -z "${HEDEF:-}" ]; then
+		# BSP paketi guncellenirse ozgun surum .dagitim dosyasina gider, bizimki kalir
+		dpkg-divert --local --rename --divert "$HO.dagitim" --add "$HO" >/dev/null || { echo "HATA: dpkg-divert basarisiz" >&2; exit 1; }
+		cp -p "$HO.dagitim" "$HO"
+	fi
+	python3 -I - "$HO" <<-'PYQ' || { echo "HATA: armbian-hardware-optimization yamalanamadi" >&2; exit 1; }
+	import re, sys
+	p = sys.argv[1]; s = open(p, encoding="utf-8").read()
+	s, n = re.subn(r"(?ms)^add_usb_storage_quirks\(\) \{\n.*?^\} # add_usb_storage_quirks\n",
+	               "# CarotOS: armbianEnv.txt yalnizca degisince ve guvenli yazilir\n. /usr/local/lib/carotos-aul/usb-quirks.sh\n", s)
+	assert n == 1, n
+	assert "armbianEnv.txt" not in s.replace("# CarotOS: armbianEnv.txt", ""), "baska armbianEnv yazimi kaldi"
+	open(p, "w", encoding="utf-8", newline="\n").write(s)
+	PYQ
+	bash -n "$HO" && bash -n "${HEDEF:-}/usr/local/lib/carotos-aul/usb-quirks.sh" || { echo "HATA: armbian-hardware-optimization sozdizimi bozuk" >&2; exit 1; }
+	[ -x "$HO" ] || { echo "HATA: $HO calistirilabilir degil" >&2; exit 1; }
+	# c) deger imajda hazir gelsin, ilk acilista da yazma gerekmesin
+	grep -q '^usbstoragequirks=' "$AE" || echo 'usbstoragequirks=0x2537:0x1066:u,0x2537:0x1068:u' >> "$AE"
+	grep -qx 'usbstoragequirks=0x2537:0x1066:u,0x2537:0x1068:u' "$AE" || { echo "HATA: usbstoragequirks yazilamadi" >&2; exit 1; }
+	# d) /boot degisince ext4 gunlugunu bosaltan birim
+	[ -x "${HEDEF:-}/usr/local/sbin/carotos-acilis-muhurle" ] && [ -f "${HEDEF:-}/etc/systemd/system/carotos-acilis-muhurle.service" ] \
+		|| { echo "HATA: carotos-acilis-muhurle yok" >&2; exit 1; }
+	[ "$(readlink "${HEDEF:-}/etc/systemd/system/multi-user.target.wants/carotos-acilis-muhurle.path")" = "../carotos-acilis-muhurle.path" ] \
+		|| { echo "HATA: carotos-acilis-muhurle.path etkin degil" >&2; exit 1; }
+
+	# 3aa) Carot Anten: ayrilmis USB Wi-Fi karti (Ralink RT3070 -> wlan_monitor) (2026-12-22).
+	AN="${HEDEF:-}/opt/carotos/anten"
+	[ -x "$AN/carotos-anten.py" ] && [ -x "$AN/carotos-anten-yonet" ] && [ -f "$AN/anten_motor.py" ] || { echo "HATA: Carot Anten dosyalari eksik ya da calistirilabilir degil" >&2; exit 1; }
+	grep -qx 'unmanaged-devices=interface-name:wlan_monitor' "${HEDEF:-}/etc/NetworkManager/conf.d/carotos-anten.conf" || { echo "HATA: NetworkManager wlan_monitor'u disarida birakmiyor" >&2; exit 1; }
+	python3 -I - "${HEDEF:-}/usr/share/polkit-1/actions/org.carotos.anten.policy" <<-'PYA' || { echo "HATA: Carot Anten parola ilkesi gecersiz" >&2; exit 1; }
+	import sys, xml.etree.ElementTree as E
+	e = {a.get("id").rsplit(".", 1)[1]: a.findtext("defaults/allow_active") for a in E.parse(sys.argv[1]).getroot().findall("action")}
+	assert e == {"ac": "auth_admin", "saldiri": "auth_admin", "standart": "yes"}, e
+	PYA
+
+	# 3aa-2) Carot Anten > Saldiri Araclari bolumu + guvenlik degismezi (2026-12-23).
+	[ -f "$AN/arac_motor.py" ] || { echo "HATA: arac_motor.py eksik" >&2; exit 1; }
+	grep -q 'SALDIRI_SAYFALAR' "$AN/carotos-anten.py" && grep -q '_arac_sayfasi' "$AN/carotos-anten.py" && grep -q '_arac_form_aircrack' "$AN/carotos-anten.py" || { echo "HATA: carotos-anten.py Saldiri Araclari bolumunu icermiyor" >&2; exit 1; }
+	# Tek alan->komut sarmalayici aircrack (pasif yakalama + cevrimdisi kirma). Deauth/sahte-AP komut ureticisi olmamali.
+	! grep -qE 'aireplay|--deauth|fakeap|fake-ap' "$AN/carotos-anten.py" || { echo "HATA: carotos-anten.py istenmeyen saldiri komutu iceriyor (aireplay/deauth/sahte-AP)" >&2; exit 1; }
+	python3 -I - "$AN" <<-'PYB' || { echo "HATA: arac_motor.py gecersiz ya da arac listesi beklenenden farkli" >&2; exit 1; }
+	import sys, importlib.util
+	sp = importlib.util.spec_from_file_location("arac_motor", sys.argv[1] + "/arac_motor.py")
+	m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+	assert {a["anahtar"] for a in m.ARACLAR} == {"wifite", "aircrack", "bettercap", "airgeddon", "fluxion", "gsd", "former"}, [a["anahtar"] for a in m.ARACLAR]
+	assert all(k in a for a in m.ARACLAR for k in ("ad", "paket", "ikili", "kaynak", "monitor")), "eksik alan"
+	PYB
 
 	# 4) Armbian'in tasidigi build ana makinesi sahipligini temizle
 	sahiplik_temizle

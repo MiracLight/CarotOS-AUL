@@ -1,0 +1,47 @@
+#!/usr/bin/python3 -I
+# -*- coding: utf-8 -*-
+"""Carot Anten yetkili yardimcisi (pkexec ile root olarak calisir).
+
+Kullanim:  carotos-anten-yonet ac | saldiri | standart
+
+  ac        yalnizca kartin durumunu yazar (uygulamanin kilidi bu yetkiyle acilir)
+  saldiri   ayrilmis karti monitor kipine alir
+  standart  karti managed kipine dondurup kapatir
+
+Baska arguman kabul edilmez, arayuz adi disaridan ALINMAZ: kart USB kimligiyle bulunur (anten_motor.py).
+Son satirda JSON yazar: {"kod": "tamam", "durum": {...}} ya da {"kod": "<hata>", "ayrinti": "..."}.
+Parola kurallari: /usr/share/polkit-1/actions/org.carotos.anten.policy
+"""
+import json
+import os
+import sys
+import syslog
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+import anten_motor as M  # noqa: E402
+
+
+def main(argv):
+    if len(argv) != 2 or argv[1] not in ("ac", "saldiri", "standart"):
+        print("kullanim: carotos-anten-yonet ac|saldiri|standart", file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("root gerekli (pkexec ile calistirin)", file=sys.stderr)
+        return 3
+    try:
+        d = M.durum() if argv[1] == "ac" else M.gecir(argv[1])
+        sonuc, cikis = {"kod": "tamam", "durum": d}, 0
+    except M.AntenHatasi as h:
+        sonuc, cikis = {"kod": h.kod, "ayrinti": h.ayrinti}, 4
+    if argv[1] != "ac":
+        syslog.openlog("carotos-anten")
+        syslog.syslog("%s (uid %s): %s %s" % (argv[1], os.environ.get("PKEXEC_UID", "?"),
+                                              sonuc["kod"], sonuc.get("ayrinti", "")))
+    print(json.dumps(sonuc))
+    return cikis
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

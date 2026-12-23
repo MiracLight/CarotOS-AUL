@@ -997,6 +997,32 @@ PAGES = [
         ],
     },
     {
+        "id": "anten",
+        "title": {"tr": "Carot Anten", "en": "Carot Antenna"},
+        "subtitle": {
+            "tr": "Wi-Fi denemeleri için ayrılan kartı parolayla aç, işin bitince kapat",
+            "en": "Turn on the card set aside for Wi-Fi testing with a password, turn it off when you are done",
+        },
+        "image": "anten.png",
+        "body": [
+            ("p", {
+                "tr": "Carot Anten, USB'ye takılı Ralink RT3070 Wi-Fi kartını yönetir. Bu kart internet için "
+                      "kullanılmaz; ethernet ve diğer Wi-Fi bağlantıların da bundan etkilenmez.",
+                "en": "Carot Antenna controls the Ralink RT3070 Wi-Fi card plugged into USB. This card is not used "
+                      "for the internet, and your Ethernet and other Wi-Fi connections are not affected.",
+            }),
+            ("bullets", [
+                {"tr": "Standart Mod: kart kapalı durur. Bilgisayar her açıldığında bu mod gelir.",
+                 "en": "Standard Mode: the card stays off. This is always the mode after the computer starts."},
+                {"tr": "Saldırı Modu: kart monitör kipine geçer ve paket enjeksiyonu açılır. Yönetici parolası ister.",
+                 "en": "Attack Mode: the card enters monitor mode and packet injection is enabled. It needs the "
+                       "administrator password."},
+                {"tr": "Saldırı Modu'nu yalnızca kendi ağında ya da yazılı izin aldığın ağlarda kullan.",
+                 "en": "Use Attack Mode only on your own network or on networks you have written permission for."},
+            ]),
+        ],
+    },
+    {
         "id": "terminal",
         "title": {"tr": "Terminale ilk adım", "en": "First steps in the terminal"},
         "subtitle": {
@@ -1241,7 +1267,7 @@ AUL_TEXTS = {
 
 
 # Kisisellestirme sayfasi metinleri
-# Hafif Mod / Konfor Modu (tanimlar ve islemler: ortak/servisler.py; Magaza > Servisler ayni modulu kullanir)
+# Hafif Mod / Konfor Modu (tanimlar ve islemler: ortak/carotos_servisler.py; Magaza > Servisler ayni modulu kullanir)
 MOD_TEXTS = {
     "mod_baslik": {"tr": "Konfor Modu", "en": "Comfort Mode"},
     "mod_gerekce": {"tr": "CarotOS AUL, düşük bellekli kartlarda da çalışsın diye Hafif Mod'da gelir. Kartınızda "
@@ -3463,9 +3489,9 @@ class WelcomeWindow(Gtk.Window):
     # -- Hafif Mod / Konfor Modu -----------------------------------------
     @staticmethod
     def _servisler():
-        """ortak/servisler.py (yoksa None: mod blogu gosterilmez)."""
+        """ortak/carotos_servisler.py (yoksa None: mod blogu gosterilmez)."""
         try:
-            import servisler
+            import carotos_servisler as servisler
             return servisler
         except Exception as exc:  # noqa: BLE001
             print("carotos-welcome: servisler yuklenemedi:", exc, file=sys.stderr)
@@ -4418,6 +4444,11 @@ class WelcomeWindow(Gtk.Window):
             # Yalnizca locale uretilmisse yazilir (bkz. apply_session_language)
             self._dil_yazildi = apply_session_language(self.lang)
 
+        def menu_dili():
+            import menu_dili as md
+            if md.uygula(self.lang):                   # IceWM menu dosyasini acilista secer: yeniden baslar
+                durum["tema"] = True
+
         def pencere_temasi():
             if self.wm_theme != self._wm_ilk:          # kullanici degistirmediyse tema dosyasina dokunma
                 durum["tema"] = apply_icewm_theme(self.wm_theme)
@@ -4433,7 +4464,7 @@ class WelcomeWindow(Gtk.Window):
 
         adimlar = [lambda: apply_gtk_prefs(self.theme),
                    lambda: apply_sibling_settings(self.lang, self.theme),
-                   oturum_dili, pencere_temasi, duvar_kagidi, kisisel]
+                   oturum_dili, pencere_temasi, duvar_kagidi, kisisel, menu_dili]
         for adim in adimlar:
             try:
                 adim()

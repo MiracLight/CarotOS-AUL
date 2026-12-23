@@ -1,0 +1,18 @@
+#!/usr/bin/python3 -I
+# carotos-acilis-muhurle: /boot degisikliklerini ext4 gunlugunden asil yerine yazdirir.
+# Neden: U-Boot ext4 gunlugunu islemez. "sync" yalnizca gunluge yazmayi garanti eder; guc o anda kesilirse
+# U-Boot /boot'un eski halini gorur ve kart acilmayabilir. EXT4_IOC_CHECKPOINT gunlugu bosaltir.
+# carotos-acilis-muhurle.path, /boot her degistiginde calistirir.
+import fcntl, os, struct, sys
+EXT4_IOC_CHECKPOINT = 0x4004662B  # _IOW('f', 43, __u32), cekirdek 5.14+
+yol = sys.argv[1] if len(sys.argv) > 1 else "/boot"
+os.sync()
+fd = os.open(yol, os.O_RDONLY)
+try:
+    fcntl.ioctl(fd, EXT4_IOC_CHECKPOINT, struct.pack("I", 0))
+except OSError as h:
+    print("uyari: gunluk bosaltilamadi (%s); yalnizca sync yapildi" % h.strerror, file=sys.stderr)
+    sys.exit(1)
+finally:
+    os.close(fd)
+print("acilis dosyalari diske islendi")

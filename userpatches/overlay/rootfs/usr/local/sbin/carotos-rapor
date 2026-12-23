@@ -26,7 +26,13 @@ b() { printf '\n===== %s =====\n' "$1"; }
 	for p in /sys/devices/system/cpu/cpufreq/policy*; do echo "$(basename "$p"): $(cat "$p/scaling_governor") $(($(cat "$p/scaling_cur_freq")/1000)) MHz"; done
 	for z in /sys/class/thermal/thermal_zone*; do echo "$(cat "$z/type"): $(($(cat "$z/temp")/1000)) C"; done
 	b "xorg"; grep -hiE "glamor|AccelMethod|modeset\(0\): (Output|Using)|\(EE\)" "$ev/.local/share/xorg/Xorg.0.log" /var/log/Xorg.0.log 2>/dev/null | head -30
+	b "fan"; fan-control durum 2>&1; systemctl is-active fan-control 2>&1; ls /sys/class/pwm/ 2>&1
 	b "usb"; lsusb 2>&1; lsusb -t 2>&1
+	echo "-- hub hizlari (5000 = USB 3.0, 480 = USB 2.0)"
+	for d in /sys/bus/usb/devices/*-*; do
+		[ "$(cat "$d/bDeviceClass" 2>/dev/null)" = 09 ] && echo "$(basename "$d"): $(cat "$d/speed") Mb/s $(cat "$d/manufacturer" "$d/product" 2>/dev/null | tr '\n' ' ')"
+	done
+	b "kablosuz ve bluetooth"; iw dev 2>&1; rfkill 2>&1; timeout 5 bluetoothctl list 2>&1
 	b "spi u-boot"; cat /proc/mtd 2>&1; carotos-spi-guncelle --durum 2>&1
 	b "basarisiz servisler"; systemctl --failed --no-pager 2>&1
 	b "bu acilistaki uyarilar (son 60)"; journalctl -b -p warning --no-pager 2>&1 | tail -60

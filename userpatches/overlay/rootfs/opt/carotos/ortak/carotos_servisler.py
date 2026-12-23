@@ -116,6 +116,19 @@ SERVISLER = [
         "ram": 3, "ram_kaynak": "tahmin",
     },
     {
+        "kimlik": "bluealsa", "tur": "sistem", "grup": "sistem", "ikon": "nota",
+        "birimler": ("bluealsa.service",),
+        "ad": T("Bluetooth kulaklık ve hoparlör sesi", "Bluetooth headphone and speaker audio"),
+        "aciklama": T("Kulaklık ya da hoparlör bağlanınca ses kendiliğinden ona geçer, bağlantı kesilince eski "
+                      "çıkışa döner. Yalnızca Bluetooth bağdaştırıcısı takılıyken çalışır.",
+                      "When headphones or a speaker connect, sound moves to them automatically and returns to "
+                      "the previous output when they disconnect. Runs only while a Bluetooth adapter is "
+                      "plugged in."),
+        "not": T("Yalnızca ses dinlemek içindir; kulaklığın mikrofonu kullanılamaz.",
+                 "For listening only; the headset's microphone cannot be used."),
+        "ram": 10, "ram_kaynak": "tahmin",
+    },
+    {
         "kimlik": "wifi", "tur": "sistem", "grup": "sistem", "ikon": "wifi",
         "birimler": ("wpa_supplicant.service",),
         "ad": T("Wi-Fi desteği", "Wi-Fi support"),
@@ -150,18 +163,6 @@ SERVISLER = [
                       "A trap service that catches scans and login attempts on the local network. It never "
                       "starts at boot; start it here or from the CarotPot app."),
         "ram": 20, "ram_kaynak": "tahmin",
-    },
-    {
-        "kimlik": "bluealsa", "tur": "paket", "grup": "paket", "ikon": "nota",
-        "paketler": ("bluez-alsa-utils", "libasound2-plugin-bluez"),
-        "birimler": ("bluealsa.service", "bluealsa-aplay.service"),
-        "ad": T("Bluetooth kulaklık ve hoparlör sesi", "Bluetooth headphone and speaker audio"),
-        "aciklama": T("BlueALSA: Bluetooth kulaklık/hoparlörü ses çıkışı olarak kullanmayı sağlar. Kurulunca "
-                      "hizmet başlar; Bluetooth simgesinden eşleştirilen kulaklık ses kaydırıcısında görünür.",
-                      "BlueALSA: lets you use Bluetooth headphones/speakers as an audio output. The service "
-                      "starts after installing; headphones paired from the Bluetooth icon appear in the volume "
-                      "slider."),
-        "ram": 5, "ram_kaynak": "tahmin",
     },
     {
         "kimlik": "cups", "tur": "paket", "grup": "paket", "ikon": "rapor",

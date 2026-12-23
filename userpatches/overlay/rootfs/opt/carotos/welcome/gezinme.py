@@ -35,7 +35,7 @@ KONULAR = [
      "baslik": T("Yazılım ve Mağaza", "Software and the Store"),
      "aciklama": T("Yazılım nasıl kurulur ve CarotOS Mağaza ile nasıl yönetilir.",
                    "How software is installed and managed with the CarotOS Store.")},
-    {"id": "arac", "sayfalar": ["panel", "tools", "terminal", "acikla"],
+    {"id": "arac", "sayfalar": ["panel", "tools", "anten", "terminal", "acikla"],
      "baslik": T("Güvenlik araçları ve terminal", "Security tools and the terminal"),
      "aciklama": T("Güvenlik Paneli, araçlar, terminal ve Alt+E ile komut açıklama.",
                    "The Security Panel, the tools, the terminal and explaining commands with Alt+E.")},

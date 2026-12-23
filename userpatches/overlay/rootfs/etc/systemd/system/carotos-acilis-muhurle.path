@@ -1,0 +1,8 @@
+[Unit]
+Description=CarotOS: /boot degisikliklerini izle
+
+[Path]
+PathChanged=/boot
+
+[Install]
+WantedBy=multi-user.target

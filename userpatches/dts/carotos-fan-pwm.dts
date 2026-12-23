@@ -1,0 +1,18 @@
+/*
+ * CarotOS-AUL: fan icin PWM. 26 pinli baslik, fiziksel pin 11 = GPIO4_B2 = PWM14_M1 (pwm@febf0020).
+ * Armbian'in hazir rockchip-rk3588-pwm14-m1 overlay'i KULLANILMAZ: pinctrl-names'i "active" yapar, cekirdek
+ * (drivers/base/pinctrl.c) ise yalnizca "default" durumunu uygular; pwmchip gorunur ama pinden sinyal cikmaz.
+ */
+/dts-v1/;
+/plugin/;
+/ {
+	compatible = "rockchip,rk3588s";
+	fragment@0 {
+		target = <&pwm14>;
+		__overlay__ {
+			pinctrl-names = "default";
+			pinctrl-0 = <&pwm14m1_pins>;
+			status = "okay";
+		};
+	};
+};

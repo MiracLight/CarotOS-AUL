@@ -7,14 +7,14 @@
   carotos-mod konfor     masaustu simgeleri, widget'lar, kompozitor ve tepsi simgeleri acik
 
 Degisiklik hemen uygulanir; oturumu yeniden baslatmak gerekmez. Ayrintili ac/kapa: Magaza > Servisler.
-Tanimlar: /opt/carotos/ortak/servisler.py
+Tanimlar: /opt/carotos/ortak/carotos_servisler.py
 """
 import os
 import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, "/opt/carotos/ortak")
-import servisler  # noqa: E402
+import carotos_servisler as servisler  # noqa: E402
 
 
 def main(argv):

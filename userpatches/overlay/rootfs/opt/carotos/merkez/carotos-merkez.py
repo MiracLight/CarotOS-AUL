@@ -20,6 +20,9 @@ import re
 import sys
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "ortak"))
+
+import dil  # noqa: E402
 
 UYGULAMALAR = "/usr/share/applications"
 KENDI = "carotos-merkez.desktop"
@@ -30,7 +33,8 @@ GRUPLAR = (
      ("carotos-welcome.desktop", "carotos-magaza.desktop", "carotos-paket.desktop")),
     ("guvenlik", {"tr": "Koruma ve denetim", "en": "Protection and audit"},
      ("carotos-security-panel.desktop", "carotos-health.desktop", "carotos-usb-check.desktop",
-      "carotos-carotene.desktop", "carotos-carotpot.desktop", "carotos-kurtarma.desktop")),
+      "carotos-carotene.desktop", "carotos-carotpot.desktop", "carotos-anten.desktop",
+      "carotos-kurtarma.desktop")),
     ("ogrenme", {"tr": "Öğrenme", "en": "Learning"},
      ("carotos-former.desktop", "carotos-gsd.desktop", "carotos-poligon-ogrenci.desktop",
       "carotos-poligon-ogretmen.desktop")),
@@ -39,20 +43,16 @@ GRUPLAR = (
 )
 DIGER = {"tr": "Diğer", "en": "Other"}
 METIN = {
-    "tr": {"baslik": "Carot Merkezi", "ara": "Uygulama ara...", "bos": "Eşleşen uygulama yok.",
-           "yok": "Kurulu CarotOS uygulaması bulunamadı."},
-    "en": {"baslik": "Carot Hub", "ara": "Search apps...", "bos": "No matching apps.",
-           "yok": "No CarotOS apps found."},
+    "baslik": {"tr": "Carot Merkezi", "en": "Carot Hub"},
+    "ara": {"tr": "Uygulama ara...", "en": "Search apps..."},
+    "bos": {"tr": "Eşleşen uygulama yok.", "en": "No matching apps."},
+    "yok": {"tr": "Kurulu CarotOS uygulaması bulunamadı.", "en": "No CarotOS apps found."},
 }
 
 
 def dil_kodu():
-    """LC_ALL / LC_MESSAGES / LANG -> 'tr' ya da 'en'."""
-    for ad in ("LC_ALL", "LC_MESSAGES", "LANG"):
-        v = os.environ.get(ad) or ""
-        if v:
-            return "tr" if v.lower().startswith("tr") else "en"
-    return "en"
+    """Sistem dilinin kodu (ortak/dil.py: etkin 11 dilden biri, yoksa 'en')."""
+    return dil.varsayilan_dil()
 
 
 def _yerel_adaylar(lang_ortam=None):
@@ -168,10 +168,13 @@ def main(argv):
         i = argv.index("--dizin")
         dizin = argv[i + 1] if i + 1 < len(argv) else dizin
     gruplar = girdileri_bul(dizin)
-    dil = dil_kodu()
+    kod = dil_kodu()
+
+    def c(sozluk):
+        return dil.metin(sozluk, kod)
     if "--liste" in argv[1:]:
         for _a, basliklar, liste in gruplar:
-            print("[%s]" % basliklar.get(dil, basliklar["en"]))
+            print("[%s]" % c(basliklar))
             for g in liste:
                 print("  %s | %s | %s | %s" % (g["dosya"], g["ad"], g["aciklama"], g["simge"]))
         return 0
@@ -182,7 +185,7 @@ def main(argv):
     gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
-    t = METIN[dil]
+    t = {k: c(v) for k, v in METIN.items()}
     saglayici = Gtk.CssProvider()
     saglayici.load_from_data(CSS.encode("utf-8"))
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), saglayici,
@@ -208,7 +211,7 @@ def main(argv):
     lb = Gtk.Label(label=t["baslik"], xalign=0)
     lb.get_style_context().add_class("baslik")
     toplam = sum(len(l) for _a, _b, l in gruplar)
-    la = Gtk.Label(label=ADET[dil] % toplam, xalign=0)
+    la = Gtk.Label(label=c(ADET) % toplam, xalign=0)
     la.get_style_context().add_class("alt-baslik")
     bt.pack_start(lb, False, False, 0)
     bt.pack_start(la, False, False, 0)
@@ -240,9 +243,9 @@ def main(argv):
         r.add(b)
         yan.add(r)
         return r
-    ilk = yan_satir(TUMU[dil], toplam, None)
+    ilk = yan_satir(c(TUMU), toplam, None)
     for anahtar, basliklar, liste in gruplar:
-        yan_satir(basliklar.get(dil, basliklar["en"]), len(liste), anahtar)
+        yan_satir(c(basliklar), len(liste), anahtar)
 
     kaydirici = Gtk.ScrolledWindow()
     kaydirici.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -261,7 +264,7 @@ def main(argv):
 
     bolumler = []          # (anahtar, baslik_etiketi, flowbox, [(cocuk, girdi)])
     for anahtar, basliklar, liste in gruplar:
-        baslik = Gtk.Label(label=basliklar.get(dil, basliklar["en"]).upper(), xalign=0)
+        baslik = Gtk.Label(label=c(basliklar).upper(), xalign=0)
         baslik.get_style_context().add_class("grup")
         sag.pack_start(baslik, False, False, 0)
         fb = Gtk.FlowBox()
@@ -314,7 +317,7 @@ def main(argv):
     bos.get_style_context().add_class("bos")
     sag.pack_start(bos, False, False, 40)
 
-    alt = Gtk.Label(label=YARDIM[dil], xalign=0)
+    alt = Gtk.Label(label=c(YARDIM), xalign=0)
     alt.get_style_context().add_class("alt")
     kok.pack_start(alt, False, False, 0)
 

@@ -23,6 +23,7 @@ import os
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 
@@ -35,20 +36,45 @@ SURUM = 1
 GECMIS = 60                         # grafiklerde tutulan ornek sayisi
 
 
+_ORTAK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ortak")
+if os.path.isdir(_ORTAK) and _ORTAK not in sys.path:
+    sys.path.insert(1, _ORTAK)
+try:
+    import dil as _dil
+except Exception:          # ortak modul yoksa yalniz tr/en
+    _dil = None
+
+
 def dil():
-    for ad in ("LC_ALL", "LC_MESSAGES", "LANG"):
-        v = os.environ.get(ad) or ""
-        if v:
-            return "tr" if v.lower().startswith("tr") else "en"
-    return "tr"
+    """Karsilama Sihirbazi'nda secilen dil; yoksa sistem dili (tepsi ile ayni kural)."""
+    kod = None
+    cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    try:
+        with open(os.path.join(cfg, "carotos-welcome", "settings.json"), encoding="utf-8") as f:
+            kod = json.load(f).get("lang")
+    except (OSError, ValueError, AttributeError):
+        pass
+    if _dil is not None:
+        try:
+            return _dil.gecerli(kod) if isinstance(kod, str) and kod else _dil.varsayilan_dil()
+        except Exception:
+            pass
+    if kod in ("tr", "en"):
+        return kod
+    return "tr" if (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower().startswith("tr") else "en"
 
 
 DIL = dil()
 
 
 def T(s):
-    """{'tr':..,'en':..} ya da duz metin -> etkin dil."""
+    """{'tr':..,'en':..} ya da duz metin -> etkin dil (diger diller ortak/diller/*.json'dan)."""
     if isinstance(s, dict):
+        if DIL not in s and _dil is not None:
+            try:
+                return _dil.metin(s, DIL)
+            except Exception:
+                pass
         return s.get(DIL) or s.get("en") or next(iter(s.values()))
     return s
 
@@ -57,9 +83,22 @@ def T(s):
 # Bicimleme
 # ---------------------------------------------------------------------------
 
+def buyuk(m):
+    """Buyuk harf; Turkcede i -> İ (str.upper noktasiz I yapar)."""
+    return (m.replace("i", "İ") if DIL == "tr" else m).upper()
+
+
+VIRGULLU = ("tr", "de", "ru", "es", "pt", "fr")      # ondalik ayraci virgul olan diller
+# gun, saat, dakika (kisa birimler; sayi ile birim arasinda bosluk var/yok)
+SURE_BIRIM = {"tr": (" g", " sa", " dk"), "en": ("d", "h", "m"), "de": (" T", " Std", " Min"),
+              "ru": (" д", " ч", " мин"), "es": (" d", " h", " min"), "pt": (" d", " h", " min"),
+              "fr": (" j", " h", " min"), "ar": (" ي", " س", " د"), "ja": ("日", "時間", "分"),
+              "zh": ("天", "小时", "分"), "hi": (" दिन", " घं", " मि")}
+
+
 def sayi(x, basamak=1):
     s = ("%." + str(basamak) + "f") % x
-    return s.replace(".", ",") if DIL == "tr" else s
+    return s.replace(".", ",") if DIL in VIRGULLU else s
 
 
 def bayt(n, hiz=False):
@@ -78,9 +117,8 @@ def sure(sn):
     g, sn = divmod(sn, 86400)
     s, sn = divmod(sn, 3600)
     d = sn // 60
-    if DIL == "tr":
-        return ("%d g " % g if g else "") + ("%d sa " % s if s or g else "") + "%d dk" % d
-    return ("%dd " % g if g else "") + ("%dh " % s if s or g else "") + "%dm" % d
+    bg, bs, bd = SURE_BIRIM.get(DIL, SURE_BIRIM["en"])
+    return ("%d%s " % (g, bg) if g else "") + ("%d%s " % (s, bs) if s or g else "") + "%d%s" % (d, bd)
 
 
 # ---------------------------------------------------------------------------
@@ -1151,7 +1189,7 @@ def kart(cr, w, h, ayar, baslik=None, alt_baslik=None):
     cr.arc(18, 20, 3.2, 0, 2 * math.pi)
     cr.set_source_rgb(*vrg)
     cr.fill()
-    yaz(cr, baslik.upper(), 28, 12, 10.5, SOLUK, kalin=Pango.Weight.SEMIBOLD, harf_araligi=1.1,
+    yaz(cr, buyuk(baslik), 28, 12, 10.5, SOLUK, kalin=Pango.Weight.SEMIBOLD, harf_araligi=1.1,
         genislik=w - 28 - 44)
     if alt_baslik:
         yaz(cr, alt_baslik, w - 42, 13, 10, SILIK, hiza="sag")
@@ -1384,26 +1422,82 @@ def ciz_saat(cr, w, h, t, ayar):
     yaz(cr, time.strftime(bicim, simdi), w / 2.0, y0, boyut, YAZI, kalin=Pango.Weight.SEMIBOLD,
         hiza="orta", harf_araligi=1)
     if tarih:
-        gun = time.strftime("%d", simdi).lstrip("0")
-        if DIL == "tr":
-            metin = "%s, %s %s %d" % (GUNLER_UZUN["tr"][simdi.tm_wday], gun, AYLAR["tr"][simdi.tm_mon - 1],
-                                      simdi.tm_year)
-        else:
-            metin = "%s, %s %s %d" % (GUNLER_UZUN["en"][simdi.tm_wday], AYLAR["en"][simdi.tm_mon - 1], gun,
-                                      simdi.tm_year)
+        metin = tarih_metni(simdi.tm_year, simdi.tm_mon, simdi.tm_mday, simdi.tm_wday)
         yaz(cr, metin, w / 2.0, y0 + boyut * 1.28, tb, SOLUK, hiza="orta", genislik=w - 24)
     cr.rectangle(w / 2.0 - 18, h - 9, 36, 3)
     cr.set_source_rgb(*vrg)
     cr.fill()
 
 
-AYLAR = {"tr": ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim",
-                "Kasım", "Aralık"],
-         "en": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-                "November", "December"]}
-GUNLER_UZUN = {"tr": ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"],
-               "en": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]}
-GUNLER_KISA = {"tr": ["Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz"], "en": ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]}
+def _b(metin):
+    return metin.split()
+
+
+AYLAR = {
+    "tr": _b("Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık"),
+    "en": _b("January February March April May June July August September October November December"),
+    "de": _b("Januar Februar März April Mai Juni Juli August September Oktober November Dezember"),
+    "ru": _b("Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь"),
+    "es": _b("enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre"),
+    "pt": _b("janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro"),
+    "fr": _b("janvier février mars avril mai juin juillet août septembre octobre novembre décembre"),
+    "ar": _b("يناير فبراير مارس أبريل مايو يونيو يوليو أغسطس سبتمبر أكتوبر نوفمبر ديسمبر"),
+    "ja": ["%d月" % i for i in range(1, 13)],
+    "zh": ["%d月" % i for i in range(1, 13)],
+    "hi": _b("जनवरी फ़रवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर अक्टूबर नवंबर दिसंबर"),
+}
+# Rusca tarihte ay adi tamlayan halinde yazilir (22 декабря), takvim basliginda yalin (Декабрь)
+AYLAR_RU_TARIH = _b("января февраля марта апреля мая июня июля августа сентября октября ноября декабря")
+GUNLER_UZUN = {
+    "tr": _b("Pazartesi Salı Çarşamba Perşembe Cuma Cumartesi Pazar"),
+    "en": _b("Monday Tuesday Wednesday Thursday Friday Saturday Sunday"),
+    "de": _b("Montag Dienstag Mittwoch Donnerstag Freitag Samstag Sonntag"),
+    "ru": _b("понедельник вторник среда четверг пятница суббота воскресенье"),
+    "es": _b("lunes martes miércoles jueves viernes sábado domingo"),
+    "pt": _b("segunda-feira terça-feira quarta-feira quinta-feira sexta-feira sábado domingo"),
+    "fr": _b("lundi mardi mercredi jeudi vendredi samedi dimanche"),
+    "ar": _b("الاثنين الثلاثاء الأربعاء الخميس الجمعة السبت الأحد"),
+    "ja": _b("月曜日 火曜日 水曜日 木曜日 金曜日 土曜日 日曜日"),
+    "zh": _b("星期一 星期二 星期三 星期四 星期五 星期六 星期日"),
+    "hi": _b("सोमवार मंगलवार बुधवार गुरुवार शुक्रवार शनिवार रविवार"),
+}
+GUNLER_KISA = {
+    "tr": _b("Pt Sa Ça Pe Cu Ct Pz"), "en": _b("Mo Tu We Th Fr Sa Su"), "de": _b("Mo Di Mi Do Fr Sa So"),
+    "ru": _b("Пн Вт Ср Чт Пт Сб Вс"), "es": _b("L M X J V S D"), "pt": _b("S T Q Q S S D"),
+    "fr": _b("L M M J V S D"), "ar": _b("ن ث ر خ ج س ح"), "ja": _b("月 火 水 木 金 土 日"),
+    "zh": _b("一 二 三 四 五 六 日"), "hi": _b("सो मं बु गु शु श र"),
+}
+
+
+def _tablo(tablo):
+    return tablo.get(DIL) or tablo["en"]
+
+
+def tarih_metni(yil, ay, gun, hg):
+    """Uzun tarih, dilin kendi sirasiyla. hg: 0 = Pazartesi."""
+    g, a = _tablo(GUNLER_UZUN)[hg], _tablo(AYLAR)[ay - 1]
+    if DIL == "de":
+        return "%s, %d. %s %d" % (g, gun, a, yil)
+    if DIL == "ru":
+        return "%s, %d %s %d" % (g[0].upper() + g[1:], gun, AYLAR_RU_TARIH[ay - 1], yil)
+    if DIL in ("es", "pt"):
+        return "%s, %d de %s de %d" % (g[0].upper() + g[1:], gun, a, yil)
+    if DIL == "fr":
+        return "%s %s %s %d" % (g[0].upper() + g[1:], "1er" if gun == 1 else gun, a, yil)
+    if DIL == "ar":
+        return "%s، %d %s %d" % (g, gun, a, yil)
+    if DIL in ("ja", "zh"):
+        return "%d年%s%d日 %s" % (yil, a, gun, g)
+    if DIL in ("tr", "hi"):
+        return "%s, %d %s %d" % (g, gun, a, yil)
+    return "%s, %s %d %d" % (g, a, gun, yil)
+
+
+def ay_basligi(yil, ay):
+    a = _tablo(AYLAR)[ay - 1]
+    if DIL in ("ja", "zh"):
+        return "%d年%s" % (yil, a)
+    return "%s %d" % (a[0].upper() + a[1:], yil)
 
 
 def _orta_mesaj(cr, w, h, ust, metin, renk=SOLUK):
@@ -1609,7 +1703,7 @@ def ciz_guvenlik(cr, w, h, t, ayar):
                           (T({"tr": "risk", "en": "risk"}), KIRMIZI)))
     ust = kart(cr, w, h, ayar, T({"tr": "Güvenlik durumu", "en": "Security status"}))
     sol, gw = 16, w - 32
-    yaz(cr, ozet.upper(), w - 42, 12, 10, oz_renk, hiza="sag", kalin=True)
+    yaz(cr, buyuk(ozet), w - 42, 12, 10, oz_renk, hiza="sag", kalin=True)
     satir_h = min(24, max(18, (h - ust - 8) / float(max(1, len(satirlar)))))
     for i, (ad, deger, renk) in enumerate(satirlar):
         yy = ust + i * satir_h
@@ -1711,12 +1805,12 @@ def ciz_takvim(cr, w, h, t, ayar):
     vrg = vurgu(ayar)
     bugun = datetime.date.today()
     ilk_gun = 6 if ayar.get("hafta_basi") == "pazar" else 0
-    ust = kart(cr, w, h, ayar, "%s %d" % (AYLAR[DIL][bugun.month - 1], bugun.year))
+    ust = kart(cr, w, h, ayar, ay_basligi(bugun.year, bugun.month))
     hn = bool(ayar.get("hafta_no"))
     sol = 14 + (22 if hn else 0)
     gw = w - sol - 14
     hw = gw / 7.0
-    gunler = GUNLER_KISA[DIL][ilk_gun:] + GUNLER_KISA[DIL][:ilk_gun]
+    gunler = _tablo(GUNLER_KISA)[ilk_gun:] + _tablo(GUNLER_KISA)[:ilk_gun]
     for i, g in enumerate(gunler):
         hafta_sonu = (i + ilk_gun) % 7 >= 5
         yaz(cr, g, sol + hw * i + hw / 2.0, ust - 4, 9.5, SARI if hafta_sonu else SILIK, hiza="orta",

@@ -1,10 +1,11 @@
 #!/bin/bash
 # carotos-spi-guncelle: Orange Pi 5 SPI NOR'daki U-Boot'u imajdaki surumle gunceller.
 #
-# Imajdaki U-Boot (linux-u-boot-orangepi5-current) CarotOS yamasini icerir:
-# harici USB hub arkasindaki diskler icin daha uzun bekleme. Kart U-Boot'u
-# USB bellekten degil SPI NOR'dan okudugu icin bu yamanin etkili olmasi icin
-# SPI'ya yazilmasi gerekir.
+# Imajdaki U-Boot (linux-u-boot-orangepi5-current) Armbian'in 2026.10 surumu +
+# CarotOS yamasidir: mavi USB 3.0 portu U-Boot'ta yalnizca USB 2.0 hizinda
+# kullanilir, boylece USB 3.0 adaptorlu SSD'ler (or. RTL9201) mavi porttan acilir.
+# Linux acildiktan sonra port yine USB 3.0'dir. Kart U-Boot'u diskten degil
+# SPI NOR'dan okudugu icin yamanin etkili olmasi icin SPI'ya yazilmasi gerekir.
 #
 # Kullanim:
 #   sudo carotos-spi-guncelle            yedek al, onay iste, yaz, dogrula
@@ -20,7 +21,7 @@ set -u
 KAYNAK=/usr/lib/linux-u-boot-current-orangepi5/u-boot-rockchip-spi.bin
 MTD=/dev/mtd0
 YEDEK_DIZIN=/var/backups/carotos-spi
-IMZA="CarotOS: harici USB hub"
+IMZA="CarotOS: mavi port USB 2.0"
 
 hata() { echo "HATA: $*" >&2; exit 1; }
 bilgi() { echo ">> $*"; }
@@ -62,8 +63,14 @@ dosya_boyut=$(stat -c %s "$yaz_dosya")
 [ "$dosya_boyut" -gt 0 ] && [ "$dosya_boyut" -le "$mtd_boyut" ] || hata "dosya boyutu ($dosya_boyut) SPI'ya uymuyor ($mtd_boyut)"
 
 if [ "$kip" != geri ]; then
-	grep -qa "$IMZA" "$yaz_dosya" || hata "imajdaki U-Boot CarotOS hub yamasini icermiyor; yazilmadi"
+	grep -qa "$IMZA" "$yaz_dosya" || hata "imajdaki U-Boot CarotOS mavi port yamasini icermiyor; yazilmadi"
 fi
+
+# Surum korumasi: SPI'daki U-Boot imajdakinden yeniyse (or. 2026.10 > 2026.04) yazma eski surume dusurur.
+surum_oku() { grep -aoE 'U-Boot 20[0-9]{2}\.[0-9]{2}' | sed 's/U-Boot //' | sort -V | tail -n 1; }
+surum_spi=$(head -c "$mtd_boyut" "$MTD" | surum_oku)
+surum_dosya=$(surum_oku < "$yaz_dosya")
+bilgi "U-Boot surumu: SPI ${surum_spi:-bilinmiyor}, dosya ${surum_dosya:-bilinmiyor}"
 
 # SPI'nin su anki icerigi yazilacak dosyayla ayni mi?
 ayni=0
@@ -73,13 +80,20 @@ head -c "$mtd_boyut" "$MTD" | grep -qa "$IMZA" && spi_yamali=1
 
 if [ "$kip" = durum ]; then
 	[ "$ayni" = 1 ] && bilgi "SPI imajdaki U-Boot ile AYNI (guncel)." || bilgi "SPI imajdaki U-Boot'tan FARKLI."
-	[ "$spi_yamali" = 1 ] && bilgi "SPI'daki U-Boot hub yamasini iceriyor." || bilgi "SPI'daki U-Boot hub yamasini icermiyor."
+	[ "$spi_yamali" = 1 ] && bilgi "SPI'daki U-Boot mavi port yamasini iceriyor." || bilgi "SPI'daki U-Boot mavi port yamasini icermiyor."
 	exit 0
 fi
 
 if [ "$ayni" = 1 ]; then
 	bilgi "SPI zaten bu U-Boot'u iceriyor, yazmaya gerek yok."
 	exit 0
+fi
+
+if [ "$kip" = yaz ]; then
+	[ -n "$surum_dosya" ] || hata "dosyadaki U-Boot surumu okunamadi; yazilmadi"
+	if [ -n "$surum_spi" ] && [ "$surum_spi" != "$surum_dosya" ] && [ "$(printf '%s\n%s\n' "$surum_spi" "$surum_dosya" | sort -V | tail -n 1)" = "$surum_spi" ]; then
+		hata "SPI'daki U-Boot ($surum_spi) imajdakinden ($surum_dosya) daha yeni; eski surume dusurulmedi, hicbir sey yazilmadi"
+	fi
 fi
 
 # Yedek
@@ -114,7 +128,7 @@ if cmp -s -n "$dosya_boyut" "$yaz_dosya" "$MTD"; then
 	echo
 	echo "TAMAM: U-Boot SPI'ya yazildi ve dogrulandi."
 	echo "Yedek: $yedek"
-	echo "Simdi karti kapat (sudo poweroff), bellegi hub'a takip ac."
+	echo "Simdi karti kapat (sudo poweroff), diski mavi USB 3.0 portuna takip ac."
 else
 	hata "dogrulama basarisiz. KARTI KAPATMA, tekrar dene: sudo carotos-spi-guncelle --geri $yedek"
 fi

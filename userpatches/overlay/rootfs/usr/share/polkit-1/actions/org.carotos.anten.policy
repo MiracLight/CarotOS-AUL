@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Carot Anten: kilidi acmak ve Saldiri Modu her seferinde yonetici parolasi ister (auth_admin, _keep yok).
+     Standart Mod guvenli yondur: yerel ve etkin oturumdan parolasiz donulur. -->
+<policyconfig>
+  <vendor>CarotOS</vendor>
+  <action id="org.carotos.anten.ac">
+    <description>Unlock Carot Antenna</description>
+    <description xml:lang="tr">Carot Anten'in kilidini aç</description>
+    <description xml:lang="de">Carot Antenne entsperren</description>
+    <description xml:lang="ru">Разблокировать Carot Антенну</description>
+    <description xml:lang="es">Desbloquear Carot Antena</description>
+    <description xml:lang="pt">Desbloquear o Carot Antena</description>
+    <description xml:lang="ja">Carot アンテナのロックを解除</description>
+    <description xml:lang="zh">解锁 Carot 天线</description>
+    <description xml:lang="fr">Déverrouiller Carot Antenne</description>
+    <description xml:lang="ar">فتح قفل Carot هوائي</description>
+    <description xml:lang="hi">Carot एंटीना अनलॉक करें</description>
+    <message>The administrator password is required to open Carot Antenna</message>
+    <message xml:lang="tr">Carot Anten'i açmak için yönetici parolası gerekir</message>
+    <message xml:lang="de">Zum Öffnen von Carot Antenne ist das Administratorpasswort erforderlich</message>
+    <message xml:lang="ru">Чтобы открыть Carot Антенну, требуется пароль администратора</message>
+    <message xml:lang="es">Se necesita la contraseña de administrador para abrir Carot Antena</message>
+    <message xml:lang="pt">É necessária a senha de administrador para abrir o Carot Antena</message>
+    <message xml:lang="ja">Carot アンテナを開くには管理者パスワードが必要です</message>
+    <message xml:lang="zh">打开 Carot 天线需要管理员密码</message>
+    <message xml:lang="fr">Le mot de passe administrateur est requis pour ouvrir Carot Antenne</message>
+    <message xml:lang="ar">يلزم إدخال كلمة مرور المسؤول لفتح Carot هوائي</message>
+    <message xml:lang="hi">Carot एंटीना खोलने के लिए व्यवस्थापक पासवर्ड आवश्यक है</message>
+    <icon_name>carotos-anten</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/opt/carotos/anten/carotos-anten-yonet</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">ac</annotate>
+  </action>
+  <action id="org.carotos.anten.saldiri">
+    <description>Switch the Wi-Fi card to Attack Mode</description>
+    <description xml:lang="tr">Wi-Fi kartını Saldırı Modu'na al</description>
+    <description xml:lang="de">WLAN-Karte in den Angriffsmodus schalten</description>
+    <description xml:lang="ru">Перевести карту Wi-Fi в режим атаки</description>
+    <description xml:lang="es">Poner la tarjeta Wi-Fi en modo de ataque</description>
+    <description xml:lang="pt">Colocar a placa Wi-Fi no modo de ataque</description>
+    <description xml:lang="ja">Wi-Fi カードを攻撃モードにする</description>
+    <description xml:lang="zh">将 Wi-Fi 网卡切换到攻击模式</description>
+    <description xml:lang="fr">Passer la carte Wi-Fi en mode attaque</description>
+    <description xml:lang="ar">تحويل بطاقة Wi-Fi إلى وضع الهجوم</description>
+    <description xml:lang="hi">Wi-Fi कार्ड को अटैक मोड में बदलें</description>
+    <message>The administrator password is required to switch to Attack Mode</message>
+    <message xml:lang="tr">Saldırı Modu'na geçmek için yönetici parolası gerekir</message>
+    <message xml:lang="de">Zum Wechsel in den Angriffsmodus ist das Administratorpasswort erforderlich</message>
+    <message xml:lang="ru">Для перехода в режим атаки требуется пароль администратора</message>
+    <message xml:lang="es">Se necesita la contraseña de administrador para cambiar al modo de ataque</message>
+    <message xml:lang="pt">É necessária a senha de administrador para mudar para o modo de ataque</message>
+    <message xml:lang="ja">攻撃モードに切り替えるには管理者パスワードが必要です</message>
+    <message xml:lang="zh">切换到攻击模式需要管理员密码</message>
+    <message xml:lang="fr">Le mot de passe administrateur est requis pour passer en mode attaque</message>
+    <message xml:lang="ar">يلزم إدخال كلمة مرور المسؤول للانتقال إلى وضع الهجوم</message>
+    <message xml:lang="hi">अटैक मोड में जाने के लिए व्यवस्थापक पासवर्ड आवश्यक है</message>
+    <icon_name>carotos-anten</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/opt/carotos/anten/carotos-anten-yonet</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">saldiri</annotate>
+  </action>
+  <action id="org.carotos.anten.standart">
+    <description>Return the Wi-Fi card to Standard Mode</description>
+    <description xml:lang="tr">Wi-Fi kartını Standart Mod'a döndür</description>
+    <description xml:lang="de">WLAN-Karte in den Standardmodus zurücksetzen</description>
+    <description xml:lang="ru">Вернуть карту Wi-Fi в стандартный режим</description>
+    <description xml:lang="es">Devolver la tarjeta Wi-Fi al modo estándar</description>
+    <description xml:lang="pt">Voltar a placa Wi-Fi ao modo padrão</description>
+    <description xml:lang="ja">Wi-Fi カードを標準モードに戻す</description>
+    <description xml:lang="zh">将 Wi-Fi 网卡恢复为标准模式</description>
+    <description xml:lang="fr">Remettre la carte Wi-Fi en mode standard</description>
+    <description xml:lang="ar">إعادة بطاقة Wi-Fi إلى الوضع القياسي</description>
+    <description xml:lang="hi">Wi-Fi कार्ड को स्टैंडर्ड मोड में लौटाएँ</description>
+    <message>The administrator password is required to return to Standard Mode</message>
+    <message xml:lang="tr">Standart Mod'a dönmek için yönetici parolası gerekir</message>
+    <message xml:lang="de">Zum Wechsel in den Standardmodus ist das Administratorpasswort erforderlich</message>
+    <message xml:lang="ru">Для возврата в стандартный режим требуется пароль администратора</message>
+    <message xml:lang="es">Se necesita la contraseña de administrador para volver al modo estándar</message>
+    <message xml:lang="pt">É necessária a senha de administrador para voltar ao modo padrão</message>
+    <message xml:lang="ja">標準モードに戻すには管理者パスワードが必要です</message>
+    <message xml:lang="zh">恢复标准模式需要管理员密码</message>
+    <message xml:lang="fr">Le mot de passe administrateur est requis pour revenir au mode standard</message>
+    <message xml:lang="ar">يلزم إدخال كلمة مرور المسؤول للعودة إلى الوضع القياسي</message>
+    <message xml:lang="hi">स्टैंडर्ड मोड में लौटने के लिए व्यवस्थापक पासवर्ड आवश्यक है</message>
+    <icon_name>carotos-anten</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/opt/carotos/anten/carotos-anten-yonet</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">standart</annotate>
+  </action>
+</policyconfig>

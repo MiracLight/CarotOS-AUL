@@ -71,6 +71,7 @@ VURGULAR = {
     "former": "#f0747a",       # mercan (rehber / egitim)
     "gsd": "#6366f1",          # indigo (sozluk / bilgi)
     "kurtarma": "#5b8def",     # cakmaktasi mavisi (sistemi guvenli noktaya dondurme)
+    "anten": "#ff5a3c",        # kor kirmizisi (yayin yapan kart)
 }
 
 

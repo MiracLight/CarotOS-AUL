@@ -38,6 +38,6 @@ Exec=python3 /opt/carotos/gsd/carotos-gsd.py
 Icon=carotos-gsd
 Terminal=false
 StartupWMClass=carotos-gsd
-Categories=Education;System;Reference;
+Categories=Education;System;X-Reference;
 Keywords=dictionary;glossary;linux;network;security;cryptography;algorithm;terms;
 Keywords[tr]=sözlük;terim;linux;ağ;güvenlik;kriptografi;algoritma;
