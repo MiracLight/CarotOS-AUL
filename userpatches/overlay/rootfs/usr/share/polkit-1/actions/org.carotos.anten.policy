@@ -101,4 +101,68 @@
     <annotate key="org.freedesktop.policykit.exec.path">/opt/carotos/anten/carotos-anten-yonet</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">standart</annotate>
   </action>
+  <action id="org.carotos.anten.kur">
+    <description>Install a wireless security tool for Carot Antenna</description>
+    <description xml:lang="tr">Carot Anten için kablosuz güvenlik aracı kur</description>
+    <description xml:lang="de">Ein WLAN-Sicherheitswerkzeug für Carot Antenne installieren</description>
+    <description xml:lang="ru">Установить инструмент безопасности Wi-Fi для Carot Антенны</description>
+    <description xml:lang="es">Instalar una herramienta de seguridad Wi-Fi para Carot Antena</description>
+    <description xml:lang="pt">Instalar uma ferramenta de segurança Wi-Fi para o Carot Antena</description>
+    <description xml:lang="ja">Carot アンテナ用の無線セキュリティツールをインストール</description>
+    <description xml:lang="zh">为 Carot 天线安装无线安全工具</description>
+    <description xml:lang="fr">Installer un outil de sécurité Wi-Fi pour Carot Antenne</description>
+    <description xml:lang="ar">تثبيت أداة أمان لاسلكية لـ Carot هوائي</description>
+    <description xml:lang="hi">Carot एंटीना के लिए वायरलेस सुरक्षा उपकरण इंस्टॉल करें</description>
+    <message>The administrator password is required to install a tool</message>
+    <message xml:lang="tr">Araç kurmak için yönetici parolası gerekir</message>
+    <message xml:lang="de">Zum Installieren eines Werkzeugs ist das Administratorpasswort erforderlich</message>
+    <message xml:lang="ru">Для установки инструмента требуется пароль администратора</message>
+    <message xml:lang="es">Se necesita la contraseña de administrador para instalar una herramienta</message>
+    <message xml:lang="pt">É necessária a senha de administrador para instalar uma ferramenta</message>
+    <message xml:lang="ja">ツールをインストールするには管理者パスワードが必要です</message>
+    <message xml:lang="zh">安装工具需要管理员密码</message>
+    <message xml:lang="fr">Le mot de passe administrateur est requis pour installer un outil</message>
+    <message xml:lang="ar">يلزم إدخال كلمة مرور المسؤول لتثبيت أداة</message>
+    <message xml:lang="hi">उपकरण इंस्टॉल करने के लिए व्यवस्थापक पासवर्ड आवश्यक है</message>
+    <icon_name>carotos-anten</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/opt/carotos/anten/carotos-anten-yonet</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">kur</annotate>
+  </action>
+  <action id="org.carotos.anten.kaldir">
+    <description>Remove a wireless security tool from Carot Antenna</description>
+    <description xml:lang="tr">Carot Anten'den kablosuz güvenlik aracını kaldır</description>
+    <description xml:lang="de">Ein WLAN-Sicherheitswerkzeug aus Carot Antenne entfernen</description>
+    <description xml:lang="ru">Удалить инструмент безопасности Wi-Fi из Carot Антенны</description>
+    <description xml:lang="es">Quitar una herramienta de seguridad Wi-Fi de Carot Antena</description>
+    <description xml:lang="pt">Remover uma ferramenta de segurança Wi-Fi do Carot Antena</description>
+    <description xml:lang="ja">Carot アンテナから無線セキュリティツールを削除</description>
+    <description xml:lang="zh">从 Carot 天线卸载无线安全工具</description>
+    <description xml:lang="fr">Retirer un outil de sécurité Wi-Fi de Carot Antenne</description>
+    <description xml:lang="ar">إزالة أداة أمان لاسلكية من Carot هوائي</description>
+    <description xml:lang="hi">Carot एंटीना से वायरलेस सुरक्षा उपकरण हटाएँ</description>
+    <message>The administrator password is required to remove a tool</message>
+    <message xml:lang="tr">Araç kaldırmak için yönetici parolası gerekir</message>
+    <message xml:lang="de">Zum Entfernen eines Werkzeugs ist das Administratorpasswort erforderlich</message>
+    <message xml:lang="ru">Для удаления инструмента требуется пароль администратора</message>
+    <message xml:lang="es">Se necesita la contraseña de administrador para quitar una herramienta</message>
+    <message xml:lang="pt">É necessária a senha de administrador para remover uma ferramenta</message>
+    <message xml:lang="ja">ツールを削除するには管理者パスワードが必要です</message>
+    <message xml:lang="zh">卸载工具需要管理员密码</message>
+    <message xml:lang="fr">Le mot de passe administrateur est requis pour retirer un outil</message>
+    <message xml:lang="ar">يلزم إدخال كلمة مرور المسؤول لإزالة أداة</message>
+    <message xml:lang="hi">उपकरण हटाने के लिए व्यवस्थापक पासवर्ड आवश्यक है</message>
+    <icon_name>carotos-anten</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/opt/carotos/anten/carotos-anten-yonet</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">kaldir</annotate>
+  </action>
 </policyconfig>

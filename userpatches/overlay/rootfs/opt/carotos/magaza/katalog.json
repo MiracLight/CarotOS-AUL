@@ -218,6 +218,36 @@
       "boyut": "~8 MB"
     },
     {
+      "paket": "wifite",
+      "ad": "Wifite",
+      "kategori": "guvenlik",
+      "ikon": "network-wireless",
+      "ozet": {
+        "tr": "Kablosuz ağ denetimini otomatikleştiren araç.",
+        "en": "Tool that automates wireless network auditing."
+      },
+      "aciklama": {
+        "tr": "Kablosuz ağların güvenliğini aircrack-ng takımıyla sırayla ve otomatik test eder.",
+        "en": "Automates testing the security of wireless networks using the aircrack-ng suite."
+      },
+      "boyut": "~1 MB"
+    },
+    {
+      "paket": "bettercap",
+      "ad": "bettercap",
+      "kategori": "guvenlik",
+      "ikon": "network-wired",
+      "ozet": {
+        "tr": "Ağ izleme ve güvenlik testi için modüler araç.",
+        "en": "Modular tool for network monitoring and security testing."
+      },
+      "aciklama": {
+        "tr": "Kablolu, kablosuz ve Bluetooth ağlarını izlemek ve test etmek için modüler bir araç.",
+        "en": "Modular tool to monitor and test wired, wireless and Bluetooth networks."
+      },
+      "boyut": "~20 MB"
+    },
+    {
       "paket": "john",
       "ad": "John the Ripper",
       "kategori": "guvenlik",

@@ -5922,6 +5922,11 @@
   "Fill in the required fields.": "Заполните обязательные поля.",
   "e.g. 6": "напр. 6",
   "e.g. capture-01.cap": "напр. capture-01.cap",
-  "e.g. /usr/share/wordlists/rockyou.txt": "напр. /usr/share/wordlists/rockyou.txt"
+  "e.g. /usr/share/wordlists/rockyou.txt": "напр. /usr/share/wordlists/rockyou.txt",
+  "Install from Carot Antenna": "Установить из Carot Антенны",
+  "{ad} installed.": "{ad} установлен.",
+  "{ad} removed.": "{ad} удалён.",
+  "Source": "Источник",
+  "Official repo · {surum}": "Официальный репозиторий · {surum}"
  }
 }

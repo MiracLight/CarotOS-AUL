@@ -5922,6 +5922,11 @@
   "Fill in the required fields.": "Preencha os campos obrigatórios.",
   "e.g. 6": "ex.: 6",
   "e.g. capture-01.cap": "ex.: capture-01.cap",
-  "e.g. /usr/share/wordlists/rockyou.txt": "ex.: /usr/share/wordlists/rockyou.txt"
+  "e.g. /usr/share/wordlists/rockyou.txt": "ex.: /usr/share/wordlists/rockyou.txt",
+  "Install from Carot Antenna": "Instalar pelo Carot Antena",
+  "{ad} installed.": "{ad} instalado.",
+  "{ad} removed.": "{ad} removido.",
+  "Source": "Origem",
+  "Official repo · {surum}": "Repositório oficial · {surum}"
  }
 }

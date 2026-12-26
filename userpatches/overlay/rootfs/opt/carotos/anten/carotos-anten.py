@@ -177,6 +177,13 @@ METIN = dil.zenginlestir({
     "arac_rozet_gomulu": {"tr": "CarotOS aracı", "en": "CarotOS tool"},
     "arac_kur": {"tr": "Mağaza'da kur", "en": "Install from Store"},
     "arac_github": {"tr": "GitHub'dan elle kurulur", "en": "Installed manually from GitHub"},
+    "arac_kur_github": {"tr": "Carot Anten'den kur", "en": "Install from Carot Antenna"},
+    "arac_kuruluyor": {"tr": "Kuruluyor…", "en": "Installing…"},
+    "arac_kuruldu": {"tr": "{ad} kuruldu.", "en": "{ad} installed."},
+    "arac_kaldir": {"tr": "Kaldır", "en": "Remove"},
+    "arac_kaldirildi": {"tr": "{ad} kaldırıldı.", "en": "{ad} removed."},
+    "arac_kaynak": {"tr": "Kaynak", "en": "Source"},
+    "arac_kaynak_resmi": {"tr": "Resmi depo · {surum}", "en": "Official repo · {surum}"},
     "arac_ac": {"tr": "Terminalde aç", "en": "Open in terminal"},
     "arac_gomulu_not": {"tr": "Carot Merkezi'nden açılır.", "en": "Opens from Carot Hub."},
     "arac_ne": {"tr": "Ne işe yarar", "en": "What it does"},
@@ -281,14 +288,14 @@ def ayar_yaz(ayar):
         pass
 
 
-def yonet_cagir(komut):
+def yonet_cagir(komut, *ek, zaman=300):
     """carotos-anten-yonet'i pkexec ile calistirir -> {"kod": ...}. Parola reddi/iptali: "yetki"."""
     pkexec = yetkili.sistem_yolu("pkexec")
     if pkexec is None:
         return {"kod": "hata", "ayrinti": "pkexec"}
     try:
-        p = subprocess.run([pkexec, YONET, komut], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, text=True, errors="replace", timeout=300)
+        p = subprocess.run([pkexec, YONET, komut, *ek], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, text=True, errors="replace", timeout=zaman)
     except (OSError, subprocess.SubprocessError) as h:
         return {"kod": "hata", "ayrinti": str(h)}
     if p.returncode in (126, 127):
@@ -343,43 +350,32 @@ class AntenCizimi(Gtk.DrawingArea):
         cr.translate(g / 2, y / 2)
         cr.scale(s, s)
         acik = self.mod == "saldiri"
+        # arka plan daire
         cr.set_source_rgba(*tema.rgb("vurgu" if acik else "silik", 0.10))
         cr.arc(0, 0, 98, 0, 2 * math.pi)
         cr.fill()
-        # yayin halkalari: iki yana acilan yaylar
-        for i in range(3):
+        # Wi-Fi yayin sembolu: alt noktadan yukari acilan uc yay
+        taban_y = 46.0
+        yon = -math.pi / 2          # yukari
+        yay = 0.82                  # yarim aci (radyan)
+        cr.set_line_cap(1)
+        for i, r in enumerate((34, 60, 86)):
             if acik:
                 t = (self.faz + i / 3.0) % 1.0
-                r, alfa = 34 + 60 * t, 0.95 * (1 - t) + 0.05
+                alfa = 0.90 * (1 - t) + 0.12
+                lw = 10 - 3 * t
             else:
-                r, alfa = 44 + 18 * i, 0.38 - 0.09 * i
+                alfa = 0.42 - 0.11 * i
+                lw = 9
             cr.set_source_rgba(*tema.rgb("vurgu" if acik else "silik", alfa))
-            cr.set_line_width(6)
-            cr.set_line_cap(1)
-            for orta in (0, math.pi):
-                cr.new_sub_path()
-                cr.arc(0, -14, r, orta - 0.62, orta + 0.62)
-                cr.stroke()
-        # havuc govdesi
-        cr.set_source_rgb(*((1.0, 0.54, 0.24) if acik else (0.55, 0.50, 0.49)))
-        cr.move_to(-21, -30)
-        cr.curve_to(-20, -46, 20, -46, 21, -30)
-        cr.curve_to(19, 8, 8, 52, 0, 70)
-        cr.curve_to(-8, 52, -19, 8, -21, -30)
+            cr.set_line_width(lw)
+            cr.new_sub_path()
+            cr.arc(0, taban_y, r, yon - yay, yon + yay)
+            cr.stroke()
+        # taban nokta
+        cr.set_source_rgba(*tema.rgb("vurgu" if acik else "silik", 0.95 if acik else 0.58))
+        cr.arc(0, taban_y, 12, 0, 2 * math.pi)
         cr.fill()
-        cr.set_source_rgba(0, 0, 0, 0.22)
-        cr.set_line_width(4)
-        for x1, yy, x2 in ((-18, -14, -4), (4, 6, 14), (-10, 26, 0)):
-            cr.move_to(x1, yy)
-            cr.line_to(x2, yy)
-            cr.stroke()
-        # yapraklar
-        cr.set_source_rgb(*((0.25, 0.73, 0.31) if acik else (0.42, 0.47, 0.45)))
-        cr.set_line_width(8)
-        for dx, ust in ((-15, -66), (0, -78), (15, -66)):
-            cr.move_to(0, -42)
-            cr.line_to(dx, ust)
-            cr.stroke()
         return False
 
 
@@ -389,6 +385,7 @@ class AntenPenceresi(Gtk.Window):
         self.lang, self.theme = self.ayar["lang"], self.ayar["theme"]
         self.kilitli, self.mesgul, self.sayfa = True, None, "mod"
         self.arac_onayli = False
+        self.kurulan = None
         self.durum, self.digerleri = M.durum(), M.digerleri()
 
         super().__init__(title=self.t("baslik"))
@@ -684,6 +681,8 @@ class AntenPenceresi(Gtk.Window):
         ic.pack_start(ust, False, False, 0)
         for etiket_anahtar, alan in (("arac_ne", "ne"), ("arac_nezaman", "nezaman"), ("arac_yasal", "yasal")):
             self._arac_satir(ic, self.t(etiket_anahtar), self.t("arac_%s_%s" % (arac["anahtar"], alan)))
+        if arac.get("depo"):
+            self._arac_satir(ic, self.t("arac_kaynak"), self.t("arac_kaynak_resmi", surum=arac.get("surum", "")))
         if arac["kurulu"] and arac["anahtar"] == "aircrack":
             self._arac_form_aircrack(ic)
             return dis
@@ -693,8 +692,18 @@ class AntenPenceresi(Gtk.Window):
             alt.pack_start(tema.etiket(self.t("arac_gomulu_not"), "soluk"), False, False, 0)
         elif arac["kurulu"]:
             alt.pack_start(tema.dugme(self.t("arac_ac"), "ana", self._arac_calistir, arac), False, False, 0)
+            if arac.get("kaynak") == "github":
+                kaldir_dugme = tema.dugme(self.t("arac_kaldir"), None, self._arac_kaldir, arac)
+                kaldir_dugme.set_sensitive(not self.mesgul)
+                alt.pack_start(kaldir_dugme, False, False, 0)
         elif arac["kaynak"] == "magaza":
             alt.pack_start(tema.dugme(self.t("arac_kur"), None, self._magaza_ac, arac["paket"]), False, False, 0)
+        elif self.mesgul == "kur" and self.kurulan == arac["anahtar"]:
+            alt.pack_start(tema.etiket(self.t("arac_kuruluyor"), "soluk"), False, False, 0)
+        elif arac.get("depo"):
+            kur_dugme = tema.dugme(self.t("arac_kur_github"), "ana", self._arac_kur, arac)
+            kur_dugme.set_sensitive(not self.mesgul)
+            alt.pack_start(kur_dugme, False, False, 0)
         else:
             alt.pack_start(tema.etiket(self.t("arac_github"), "soluk"), False, False, 0)
         ic.pack_end(alt, False, False, 0)
@@ -727,18 +736,75 @@ class AntenPenceresi(Gtk.Window):
             return False
         return True
 
+    def _terminalde_komut(self, komut):
+        """Verilen kabuk komutunu bir terminalde calistirir (kabuk yorumu VAR). Basari -> True."""
+        term = AM.terminal_yolu()
+        if term is None:
+            return False
+        ic_komut = komut + "; echo; printf '%s' '[Enter]'; read _"
+        try:
+            subprocess.Popen([term, "-e", "sh", "-c", ic_komut], stdin=subprocess.DEVNULL)
+        except OSError:
+            return False
+        return True
+
     def _arac_calistir(self, arac):
-        ikili = next((AM._sistemde(a) for a in arac["ikili"] if AM._sistemde(a)), None)
-        if ikili is None:
+        argv = AM.calistirma_argv(arac)
+        if argv is None:
             self.kabuk.bildir(self.t("arac_terminal_yok"), "hata", 6)
             return
         pkexec = yetkili.sistem_yolu("pkexec")
-        argv = [pkexec, ikili] if pkexec else [ikili]
-        if not self._terminalde(argv):
+        if arac.get("kaynak") == "github":
+            # GitHub araclari (airgeddon/fluxion) kendi yardimci pencerelerini X'te acar.
+            # pkexec ortami sifirladigi icin root'un DISPLAY/XAUTHORITY'si bos kalir ve arac
+            # "grafik yok" deyip cikar. DISPLAY/XAUTHORITY aktarilir ve root'a gecici X erisimi
+            # verilir (cikista geri alinir). xterm araclarin pencere emulatorudur.
+            if pkexec:
+                ic = (shlex.quote(pkexec)
+                      + ' env DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" '
+                      + shlex.join(argv))
+            else:
+                ic = shlex.join(argv)
+            komut = ("xhost +SI:localuser:root >/dev/null 2>&1; "
+                     + ic
+                     + "; xhost -SI:localuser:root >/dev/null 2>&1")
+            ok = self._terminalde_komut(komut)
+        else:
+            tam = [pkexec] + argv if pkexec else argv
+            ok = self._terminalde(tam)
+        if not ok:
             self.kabuk.bildir(self.t("arac_terminal_yok"), "hata", 6)
             return
         self._gunlukle("arac-baslat: %s (%s)" % (arac["anahtar"], self.durum.get("ad", AM.ARAYUZ)))
         self.kabuk.bildir(self.t("arac_acildi", ad=arac["ad"]), "basari")
+
+    def _arac_kur(self, arac):
+        if self.mesgul:
+            return
+        self.kurulan = arac["anahtar"]
+        self._gunlukle("arac-kur-iste: %s (%s)" % (arac["anahtar"], arac.get("surum", "?")))
+
+        def bitince(sonuc):
+            self.kurulan = None
+            if sonuc.get("kod") == "tamam":
+                self.kabuk.bildir(self.t("arac_kuruldu", ad=arac["ad"]), "basari")
+            else:
+                self._hata(sonuc)
+        self._baslat("kur", bitince, arac["anahtar"], zaman=1500)
+
+    def _arac_kaldir(self, arac):
+        if self.mesgul:
+            return
+        self.kurulan = arac["anahtar"]
+        self._gunlukle("arac-kaldir-iste: %s" % arac["anahtar"])
+
+        def bitince(sonuc):
+            self.kurulan = None
+            if sonuc.get("kod") == "tamam":
+                self.kabuk.bildir(self.t("arac_kaldirildi", ad=arac["ad"]), "basari")
+            else:
+                self._hata(sonuc)
+        self._baslat("kaldir", bitince, arac["anahtar"])
 
     # aircrack-ng alan->komut formu: yakalama (airodump, pasif) + kirma (aircrack, cevrimdisi)
     def _alan(self, ic, etiket, varsayilan="", ipucu=""):
@@ -826,7 +892,7 @@ class AntenPenceresi(Gtk.Window):
             pass
 
     # -- islemler ---------------------------------------------------------------
-    def _baslat(self, komut, bitince):
+    def _baslat(self, komut, bitince, *ek, zaman=300):
         """Yetkili komutu arka planda calistirir (parola penceresi arayuzu dondurmaz)."""
         self.mesgul = komut
         self._ciz()
@@ -837,7 +903,7 @@ class AntenPenceresi(Gtk.Window):
             bitince(sonuc)
             self._ciz()
             return False
-        threading.Thread(target=lambda: GLib.idle_add(bitti, yonet_cagir(komut)), daemon=True).start()
+        threading.Thread(target=lambda: GLib.idle_add(bitti, yonet_cagir(komut, *ek, zaman=zaman)), daemon=True).start()
 
     def _hata(self, sonuc):
         anahtar = {"yetki": "hata_yetki", "kart_yok": "hata_kart"}.get(sonuc["kod"], "hata_genel")

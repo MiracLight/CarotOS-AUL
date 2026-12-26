@@ -5887,6 +5887,11 @@
   "Fill in the required fields.": "املأ الحقول المطلوبة.",
   "e.g. 6": "مثال: 6",
   "e.g. capture-01.cap": "مثال: capture-01.cap",
-  "e.g. /usr/share/wordlists/rockyou.txt": "مثال: /usr/share/wordlists/rockyou.txt"
+  "e.g. /usr/share/wordlists/rockyou.txt": "مثال: /usr/share/wordlists/rockyou.txt",
+  "Install from Carot Antenna": "التثبيت من Carot هوائي",
+  "{ad} installed.": "تم تثبيت {ad}.",
+  "{ad} removed.": "تمت إزالة {ad}.",
+  "Source": "المصدر",
+  "Official repo · {surum}": "المستودع الرسمي · {surum}"
  }
 }

@@ -40,9 +40,13 @@ ARACLAR = (
     {"anahtar": "bettercap", "ad": "bettercap",   "paket": "bettercap",
      "ikili": ("bettercap",),                   "kaynak": "magaza", "monitor": True},
     {"anahtar": "airgeddon", "ad": "airgeddon",   "paket": None,
-     "ikili": ("airgeddon",),                   "kaynak": "github", "monitor": True},
+     "ikili": ("airgeddon",),                   "kaynak": "github", "monitor": True,
+     "depo": "https://github.com/v1s1t0r1sh3r3/airgeddon.git", "surum": "v12.10",
+     "yol": "/opt/airgeddon", "giris": "airgeddon.sh"},
     {"anahtar": "fluxion",   "ad": "Fluxion",     "paket": None,
-     "ikili": ("fluxion",),                     "kaynak": "github", "monitor": True},
+     "ikili": ("fluxion",),                     "kaynak": "github", "monitor": True,
+     "depo": "https://github.com/FluxionNetwork/fluxion.git", "surum": "v6.39",
+     "yol": "/opt/fluxion", "giris": "fluxion.sh"},
     {"anahtar": "gsd",       "ad": "GSD",         "paket": None,
      "ikili": (),                               "kaynak": "gomulu", "monitor": False},
     {"anahtar": "former",    "ad": "Former",      "paket": None,
@@ -61,12 +65,45 @@ def _sistemde(ad):
     return None
 
 
+def _github_kurulu(arac):
+    """GitHub'dan kurulan arac yerinde mi: kurulum dizini + giris betigi var mi."""
+    yol, giris = arac.get("yol"), arac.get("giris")
+    if not yol or not giris:
+        return False
+    return os.path.isdir(yol) and os.path.isfile(os.path.join(yol, giris))
+
+
 def kurulu(arac):
-    """Aracin ikili dosyalarindan en az biri sistemde var mi (gomulu araclar: her zaman True)."""
-    ikili = arac.get("ikili", ())
-    if not ikili:
-        return arac.get("kaynak") == "gomulu"
-    return any(_sistemde(ad) for ad in ikili)
+    """Arac kurulu mu? gomulu: her zaman; github: kurulum dizininde; digeri: sistem ikilisi."""
+    kaynak = arac.get("kaynak")
+    if kaynak == "gomulu":
+        return True
+    if kaynak == "github":
+        return _github_kurulu(arac)
+    return any(_sistemde(ad) for ad in arac.get("ikili", ()))
+
+
+def calistirma_argv(arac):
+    """Araci calistirmak icin argv (pkexec'siz) ya da None. github: 'bash <yol>/<giris>'
+    (arac kendi menusuyle acilir); digeri: ilk bulunan sistem ikilisi."""
+    if not kurulu(arac):
+        return None
+    if arac.get("kaynak") == "github":
+        return ["bash", os.path.join(arac["yol"], arac["giris"])]
+    for ad in arac.get("ikili", ()):
+        y = _sistemde(ad)
+        if y:
+            return [y]
+    return None
+
+
+def kur_komutu(arac):
+    """github araci icin kurulum komutu (root'ta calisir) ya da None. SALDIRI DEGIL:
+    resmi depodan SABIT surume (--branch) sig kopya (--depth 1); kabuk yorumu yok (liste)."""
+    if arac.get("kaynak") != "github" or not arac.get("depo") or not arac.get("surum"):
+        return None
+    return ["git", "clone", "--depth", "1", "--branch", arac["surum"],
+            "--", arac["depo"], arac["yol"]]
 
 
 def terminal_yolu():

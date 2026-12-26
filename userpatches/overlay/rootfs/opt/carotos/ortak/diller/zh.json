@@ -5920,6 +5920,11 @@
   "Fill in the required fields.": "请填写必填字段。",
   "e.g. 6": "例如 6",
   "e.g. capture-01.cap": "例如 capture-01.cap",
-  "e.g. /usr/share/wordlists/rockyou.txt": "例如 /usr/share/wordlists/rockyou.txt"
+  "e.g. /usr/share/wordlists/rockyou.txt": "例如 /usr/share/wordlists/rockyou.txt",
+  "Install from Carot Antenna": "从 Carot 天线安装",
+  "{ad} installed.": "已安装 {ad}。",
+  "{ad} removed.": "已卸载 {ad}。",
+  "Source": "来源",
+  "Official repo · {surum}": "官方仓库 · {surum}"
  }
 }

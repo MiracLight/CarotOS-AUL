@@ -5920,6 +5920,11 @@
   "Fill in the required fields.": "必須の項目を入力してください。",
   "e.g. 6": "例: 6",
   "e.g. capture-01.cap": "例: capture-01.cap",
-  "e.g. /usr/share/wordlists/rockyou.txt": "例: /usr/share/wordlists/rockyou.txt"
+  "e.g. /usr/share/wordlists/rockyou.txt": "例: /usr/share/wordlists/rockyou.txt",
+  "Install from Carot Antenna": "Carot アンテナからインストール",
+  "{ad} installed.": "{ad} をインストールしました。",
+  "{ad} removed.": "{ad} を削除しました。",
+  "Source": "ソース",
+  "Official repo · {surum}": "公式リポジトリ · {surum}"
  }
 }

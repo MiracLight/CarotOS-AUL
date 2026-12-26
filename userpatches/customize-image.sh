@@ -88,6 +88,12 @@ uygulama_kur() {
 			systemctl disable "$b" 2>/dev/null || true
 			! systemctl is-enabled --quiet "$b" 2>/dev/null || { echo "HATA: $b hala etkin" >&2; exit 1; }
 		done
+		# Acilis sonrasi arka plan bakim zamanlayicilari maskelenir: dusuk bellek hedefi ve ani
+		# IO/CPU yuklenmesini onler. Yalniz zamanlayicilar; 'apt'/'man' elle, Magaza guncelleme calisir.
+		for z in apt-daily.timer apt-daily-upgrade.timer man-db.timer; do
+			systemctl mask "$z" 2>/dev/null || true
+			[ "$(readlink /etc/systemd/system/$z 2>/dev/null)" = /dev/null ] || { echo "HATA: $z maskelenemedi" >&2; exit 1; }
+		done
 		# Simge onbellegi (arac varsa)
 		if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 			gtk-update-icon-cache -f -t /usr/share/icons/hicolor || { echo "HATA: hicolor simge onbellegi guncellenemedi" >&2; exit 1; }
@@ -543,7 +549,7 @@ assert "tuigreet" in c and "carotos-oturum" in c
 	python3 -I - "${HEDEF:-}/usr/share/polkit-1/actions/org.carotos.anten.policy" <<-'PYA' || { echo "HATA: Carot Anten parola ilkesi gecersiz" >&2; exit 1; }
 	import sys, xml.etree.ElementTree as E
 	e = {a.get("id").rsplit(".", 1)[1]: a.findtext("defaults/allow_active") for a in E.parse(sys.argv[1]).getroot().findall("action")}
-	assert e == {"ac": "auth_admin", "saldiri": "auth_admin", "standart": "yes"}, e
+	assert e == {"ac": "auth_admin", "saldiri": "auth_admin", "standart": "yes", "kur": "auth_admin", "kaldir": "auth_admin"}, e
 	PYA
 
 	# 3aa-2) Carot Anten > Saldiri Araclari bolumu + guvenlik degismezi (2026-12-23).
@@ -551,7 +557,7 @@ assert "tuigreet" in c and "carotos-oturum" in c
 	grep -q 'SALDIRI_SAYFALAR' "$AN/carotos-anten.py" && grep -q '_arac_sayfasi' "$AN/carotos-anten.py" && grep -q '_arac_form_aircrack' "$AN/carotos-anten.py" || { echo "HATA: carotos-anten.py Saldiri Araclari bolumunu icermiyor" >&2; exit 1; }
 	# Tek alan->komut sarmalayici aircrack (pasif yakalama + cevrimdisi kirma). Deauth/sahte-AP komut ureticisi olmamali.
 	! grep -qE 'aireplay|--deauth|fakeap|fake-ap' "$AN/carotos-anten.py" || { echo "HATA: carotos-anten.py istenmeyen saldiri komutu iceriyor (aireplay/deauth/sahte-AP)" >&2; exit 1; }
-	python3 -I - "$AN" <<-'PYB' || { echo "HATA: arac_motor.py gecersiz ya da arac listesi beklenenden farkli" >&2; exit 1; }
+	python3 -IB - "$AN" <<-'PYB' || { echo "HATA: arac_motor.py gecersiz ya da arac listesi beklenenden farkli" >&2; exit 1; }
 	import sys, importlib.util
 	sp = importlib.util.spec_from_file_location("arac_motor", sys.argv[1] + "/arac_motor.py")
 	m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)

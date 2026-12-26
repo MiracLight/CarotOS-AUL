@@ -3,7 +3,7 @@
 function extension_prepare_config__carotos_aul_icewm() {
 	display_alert "Extension: ${EXTENSION}: IceWM paketleri ekleniyor" "CarotOS-AUL" "info"
 	add_packages_to_image icewm icewm-common
-	add_packages_to_image xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils
+	add_packages_to_image xserver-xorg-core xserver-xorg-input-libinput xinit x11-xserver-utils xterm
 	add_packages_to_image fonts-dejavu-core python3-gi gir1.2-gtk-3.0 lxterminal
 	# Istek uzerine baslayan yardimcilar: dunst (bildirim, D-Bus ile), lxpolkit (yetki ajani, pkexec sarmalayicisi ile)
 	add_packages_to_image dunst lxpolkit pkexec polkitd libnotify-bin gir1.2-notify-0.7 procps dbus-bin
@@ -57,6 +57,8 @@ function extension_prepare_config__carotos_aul_icewm() {
 	# firmware-realtek/-ralink/-misc-nonfree KURULMAZ: armbian-firmware ile cakisir, Mali GPU firmware'i silinir.
 	# Gereken dosyalar (rt2870, rtw8821a, rtl8761bu) zaten imajda; 3y adimi dogrular. aircrack-ng Magaza'da.
 	add_packages_to_image avahi-daemon lm-sensors stress-ng wireless-tools
+	# Carot Anten: github araclarini (airgeddon/fluxion) resmi depodan kurmak icin git gerekir.
+	add_packages_to_image git
 	# Filenor (kurulu ~280 MB). Istenmezse yalnizca su iki satir ve customize-image.sh'taki filenor baglantilari silinir.
 	add_packages_to_image ffmpeg poppler-utils qpdf python3-pil python3-reportlab python3-fonttools python3-brotli python3-cairosvg
 	add_packages_to_image tesseract-ocr tesseract-ocr-tur tesseract-ocr-eng

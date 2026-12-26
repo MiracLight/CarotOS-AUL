@@ -87,6 +87,20 @@ def nokta_yolu(nokta_id, kok=NOKTALAR_DIZINI):
     return os.path.join(kok, nokta_id)
 
 
+def _benzersiz_id(kok, simdi=None):
+    """Bos (kullanilmayan) bir nokta kimligi dondurur. Nokta kimligi 1 saniye
+    cozunurluklu (%Y%m%d-%H%M%S) oldugundan, ayni saniye icinde ikinci bir nokta
+    olusturulmak istenirse cakismayi onlemek icin bir sonraki bos saniyeye gecer.
+    """
+    an = simdi or datetime.datetime.now()
+    for _ in range(120):
+        nid = simdi_id(an)
+        if not os.path.exists(nokta_yolu(nid, kok)):
+            return nid
+        an += datetime.timedelta(seconds=1)
+    raise KurtarmaHatasi("cakisma")
+
+
 def _oku_json(yol):
     try:
         with open(yol, encoding="utf-8") as fh:
@@ -268,10 +282,8 @@ def nokta_olustur(calistir, etiket=None, tetikleyici="elle", kok=NOKTALAR_DIZINI
     if not bos_alan_yeterli_mi(kok, ayarlar["min_bos_mb"]):
         raise KurtarmaHatasi("disk_dolu")
 
-    nid = simdi_id()
+    nid = _benzersiz_id(kok)
     hedef_kok = nokta_yolu(nid, kok)
-    if os.path.exists(hedef_kok):
-        raise KurtarmaHatasi("cakisma")
 
     onceki = noktalari_listele(kok)
     onceki_id = onceki[0]["id"] if onceki else None

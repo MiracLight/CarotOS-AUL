@@ -21,11 +21,66 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 import anten_motor as M  # noqa: E402
+import arac_motor as A  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+
+
+def _kur(anahtar):
+    """github aracini resmi depodan sabit surume kurar (root). (sonuc, cikis) doner."""
+    arac = A.arac_bul(anahtar)
+    if arac is None or arac.get("kaynak") != "github":
+        return {"kod": "arac_yok", "ayrinti": str(anahtar)}, 4
+    if A.kurulu(arac):
+        return {"kod": "tamam", "zaten": True}, 0
+    komut = A.kur_komutu(arac)
+    git = A._sistemde("git")
+    if komut is None or git is None:
+        return {"kod": "komut", "ayrinti": "git yok" if git is None else "komut yok"}, 4
+    yol = arac["yol"]
+    if os.path.exists(yol):
+        shutil.rmtree(yol, ignore_errors=True)
+    try:
+        p = subprocess.run([git] + komut[1:], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, errors="replace", timeout=1500,
+                           env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+                                "HOME": "/root", "GIT_TERMINAL_PROMPT": "0"})
+    except (OSError, subprocess.SubprocessError) as h:
+        shutil.rmtree(yol, ignore_errors=True)
+        return {"kod": "kurulum", "ayrinti": str(h)[-200:]}, 4
+    if p.returncode != 0 or not A.kurulu(arac):
+        shutil.rmtree(yol, ignore_errors=True)
+        return {"kod": "kurulum", "ayrinti": (p.stdout or "").strip()[-200:]}, 4
+    return {"kod": "tamam", "yol": yol}, 0
+
+
+def _kaldir(anahtar):
+    """Kurulan github aracini kaldirir (yalnizca /opt/<arac> kendi dizinimiz silinir)."""
+    arac = A.arac_bul(anahtar)
+    if arac is None or arac.get("kaynak") != "github" or not arac.get("yol"):
+        return {"kod": "arac_yok", "ayrinti": str(anahtar)}, 4
+    yol = arac["yol"]
+    if os.path.isdir(yol):
+        shutil.rmtree(yol, ignore_errors=True)
+    if os.path.exists(yol):
+        return {"kod": "kaldirma", "ayrinti": yol}, 4
+    return {"kod": "tamam", "yol": yol}, 0
 
 
 def main(argv):
+    if len(argv) == 3 and argv[1] in ("kur", "kaldir"):
+        if os.geteuid() != 0:
+            print("root gerekli (pkexec ile calistirin)", file=sys.stderr)
+            return 3
+        sonuc, cikis = (_kur if argv[1] == "kur" else _kaldir)(argv[2])
+        syslog.openlog("carotos-anten")
+        syslog.syslog("%s %s (uid %s): %s %s" % (argv[1], argv[2], os.environ.get("PKEXEC_UID", "?"),
+                                                 sonuc["kod"], sonuc.get("ayrinti", "")))
+        print(json.dumps(sonuc))
+        return cikis
     if len(argv) != 2 or argv[1] not in ("ac", "saldiri", "standart"):
-        print("kullanim: carotos-anten-yonet ac|saldiri|standart", file=sys.stderr)
+        print("kullanim: carotos-anten-yonet ac|saldiri|standart|kur <arac>", file=sys.stderr)
         return 2
     if os.geteuid() != 0:
         print("root gerekli (pkexec ile calistirin)", file=sys.stderr)

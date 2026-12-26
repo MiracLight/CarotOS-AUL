@@ -5885,6 +5885,11 @@
   "Fill in the required fields.": "आवश्यक फ़ील्ड भरें।",
   "e.g. 6": "उदा. 6",
   "e.g. capture-01.cap": "उदा. capture-01.cap",
-  "e.g. /usr/share/wordlists/rockyou.txt": "उदा. /usr/share/wordlists/rockyou.txt"
+  "e.g. /usr/share/wordlists/rockyou.txt": "उदा. /usr/share/wordlists/rockyou.txt",
+  "Install from Carot Antenna": "Carot एंटीना से इंस्टॉल करें",
+  "{ad} installed.": "{ad} इंस्टॉल हो गया।",
+  "{ad} removed.": "{ad} हटा दिया गया।",
+  "Source": "स्रोत",
+  "Official repo · {surum}": "आधिकारिक रिपॉज़िटरी · {surum}"
  }
 }
