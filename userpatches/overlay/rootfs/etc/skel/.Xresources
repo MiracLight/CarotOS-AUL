@@ -1,9 +1,0 @@
-! CarotOS AUL: xterm koyu tema (airgeddon/fluxion yardimci pencereleri)
-XTerm*background:   #1c1c1c
-XTerm*foreground:   #d6d6d6
-XTerm*cursorColor:  #d6d6d6
-XTerm*saveLines:    4000
-UXTerm*background:  #1c1c1c
-UXTerm*foreground:  #d6d6d6
-UXTerm*cursorColor: #d6d6d6
-UXTerm*saveLines:   4000

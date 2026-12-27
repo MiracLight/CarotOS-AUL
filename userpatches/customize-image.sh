@@ -261,6 +261,16 @@ ForwardToSyslog=no
 	[ -x "${HEDEF:-}/usr/local/bin/carotos-panel-tepsi" ] || { echo "HATA: carotos-panel-tepsi yok ya da calistirilamaz" >&2; exit 1; }
 	! grep -v '^[[:space:]]*//' "${HEDEF:-}/etc/xdg/fastfetch/config.jsonc" | grep -q '"cputemp"' || { echo "HATA: fastfetch ayarinda gecersiz cputemp modulu" >&2; exit 1; }
 	[ -f "${HEDEF:-}/etc/skel/.config/lxterminal/lxterminal.conf" ] || { echo "HATA: lxterminal varsayilan boyut ayari yok" >&2; exit 1; }
+	# xterm paketi lxterm'i oncelik 30 ile kaydeder, lxterminal 20'de kalir: varsayilan terminal beyaz xterm olur (imaj 26-29).
+	if [ -z "${HEDEF:-}" ]; then
+		update-alternatives --set x-terminal-emulator /usr/bin/lxterminal || { echo "HATA: varsayilan terminal lxterminal yapilamadi" >&2; exit 1; }
+		[ "$(readlink /etc/alternatives/x-terminal-emulator)" = /usr/bin/lxterminal ] || { echo "HATA: varsayilan terminal lxterminal degil" >&2; exit 1; }
+	fi
+	# Komut satirinda kullanici@makine ve klasor yolu acik mavi (256 renk, 75); standart mavi siyah zeminde cok koyu.
+	if [ -z "${HEDEF:-}" ]; then
+		sed -i '/PS1=/s/01;3[24]m/01;38;5;75m/g' /etc/skel/.bashrc
+		grep -qF '\[\033[01;38;5;75m\]\u@\h' /etc/skel/.bashrc || { echo "HATA: komut satiri rengi acik mavi yapilamadi" >&2; exit 1; }
+	fi
 	grep -q -- '--panel' "${HEDEF:-}/etc/X11/icewm/menu" || { echo "HATA: Panel Ayarlari menu girdisi yok" >&2; exit 1; }
 	grep -q carotos-panel-tepsi "${HEDEF:-}/etc/X11/icewm/startup" || { echo "HATA: startup tepsi yardimcisini cagirmiyor" >&2; exit 1; }
 	[ -x "${HEDEF:-}/usr/local/bin/carotos-tepsi" ] || { echo "HATA: carotos-tepsi yok ya da calistirilamaz" >&2; exit 1; }

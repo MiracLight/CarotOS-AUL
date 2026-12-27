@@ -367,7 +367,7 @@ class AntenCizimi(Gtk.DrawingArea):
         cr.set_line_cap(1)
         for i, r in enumerate((34, 60, 86)):
             if acik:
-                t = (self.faz + i / 3.0) % 1.0
+                t = (self.faz - i / 3.0) % 1.0
                 alfa = 0.90 * (1 - t) + 0.12
                 lw = 10 - 3 * t
             else:
