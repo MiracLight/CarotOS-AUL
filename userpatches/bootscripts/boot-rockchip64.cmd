@@ -12,6 +12,8 @@ setenv rootdev "/dev/mmcblk0p1"
 setenv overlay_prefix "rockchip-rk3588"
 setenv user_overlays "carotos-otg-host carotos-fan-pwm"
 setenv extraargs "cma=256M"
+# 0bda:9201 (Realtek RTL9201 SATA cevirici) UAS ile USB 3.0 portundan guvenilir acilmiyor (2026-12-27, kartta olculdu)
+setenv usbstoragequirks "0x2537:0x1066:u,0x2537:0x1068:u,0x0bda:0x9201:u"
 setenv verbosity "1"
 setenv console "both"
 setenv bootlogo "false"

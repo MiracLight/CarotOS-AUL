@@ -534,8 +534,12 @@ assert "tuigreet" in c and "carotos-oturum" in c
 	bash -n "$HO" && bash -n "${HEDEF:-}/usr/local/lib/carotos-aul/usb-quirks.sh" || { echo "HATA: armbian-hardware-optimization sozdizimi bozuk" >&2; exit 1; }
 	[ -x "$HO" ] || { echo "HATA: $HO calistirilabilir degil" >&2; exit 1; }
 	# c) deger imajda hazir gelsin, ilk acilista da yazma gerekmesin
-	grep -q '^usbstoragequirks=' "$AE" || echo 'usbstoragequirks=0x2537:0x1066:u,0x2537:0x1068:u' >> "$AE"
-	grep -qx 'usbstoragequirks=0x2537:0x1066:u,0x2537:0x1068:u' "$AE" || { echo "HATA: usbstoragequirks yazilamadi" >&2; exit 1; }
+	# 0bda:9201 = Realtek RTL9201 SATA cevirici: UAS acikken mavi porttan 4 acilistan 1'i, kapaliyken 4'u basarili (2026-12-27, kart)
+	USBQ='0x2537:0x1066:u,0x2537:0x1068:u,0x0bda:0x9201:u'
+	grep -q '^usbstoragequirks=' "$AE" || echo "usbstoragequirks=$USBQ" >> "$AE"
+	grep -qxF "usbstoragequirks=$USBQ" "$AE" || { echo "HATA: usbstoragequirks yazilamadi" >&2; exit 1; }
+	grep -qxF "setenv usbstoragequirks \"$USBQ\"" "$BC" || { echo "HATA: boot.cmd usbstoragequirks yedegini icermiyor" >&2; exit 1; }
+	grep -qF "$USBQ" "${HEDEF:-}/usr/local/lib/carotos-aul/usb-quirks.sh" || { echo "HATA: usb-quirks.sh varsayilani eski" >&2; exit 1; }
 	# d) /boot degisince ext4 gunlugunu bosaltan birim
 	[ -x "${HEDEF:-}/usr/local/sbin/carotos-acilis-muhurle" ] && [ -f "${HEDEF:-}/etc/systemd/system/carotos-acilis-muhurle.service" ] \
 		|| { echo "HATA: carotos-acilis-muhurle yok" >&2; exit 1; }

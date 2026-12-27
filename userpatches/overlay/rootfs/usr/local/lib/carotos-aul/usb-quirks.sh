@@ -7,7 +7,7 @@ add_usb_storage_quirks() {
 	local eski yeni kimlik gecici
 	[ -s "$env" ] || return 0
 	eski=$(sed -n 's/^usbstoragequirks=//p' "$env" | tail -n 1 | tr -d -c '[:graph:]')
-	yeni="${eski:-0x2537:0x1066:u,0x2537:0x1068:u}"
+	yeni="${eski:-0x2537:0x1066:u,0x2537:0x1068:u,0x0bda:0x9201:u}"
 	# Seagate ve WD disk kutulari UAS kara listesine (ozgun davranis)
 	while read -r kimlik; do
 		case "$kimlik" in
