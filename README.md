@@ -22,8 +22,8 @@ beklediği durumlar için korunur.
 | Özelleştirme (`customize-image.sh` + overlay) | Doğrulandı: imaj içi denetim (debugfs) ve qemu chroot ile |
 | Çekirdek | 6.18.56'ya kilitli, HDMI bu sürümde kartta çalışıyor |
 | İlk önyükleme | Kartta açıldı (2026-12-19). HDMI, Türkçe klavye ve masaüstü geldi |
-| En yeni imaj | 31. imaj derlendi ve denetimden geçti (0 hata); gerçek kartta henüz açılmadı. Kartta açıldığı bilinen son imajlardan biri 27 |
-| Yayınlanmış imaj | 1.1 **deneme sürümü** (31. imaj, 27 Aralık 2026): https://carotos.org/aul. Kartta baştan sona denenince kararlı sürüm olarak işaretlenecek |
+| En yeni imaj | 31. imaj; denetimden hatasız geçti ve gerçek kartta sorunsuz açıldı (2026-12-27) |
+| Yayınlanmış imaj | 1.1 (31. imaj, 27 Aralık 2026): https://carotos.org/aul |
 
 Yeni eklenen özelliklerin çoğu önce sanal ortamda ve imaj denetimiyle sınanır, ardından gerçek kartta
 denenir. Bu belgedeki "kartta denenmedi" ifadeleri bilerek bırakılmıştır: bir şey donanımda
