@@ -8,6 +8,9 @@
 # Ekran bilgisini D-Bus/systemd kullanici yoneticisine ver (istek uzerine baslayan dunst DISPLAY'i bulsun).
 dbus-update-activation-environment --systemd DISPLAY XAUTHORITY >/dev/null 2>&1
 
+# Terminal (xterm) koyu tema kaynaklarini X sunucusuna yukle: airgeddon yardimci pencereleri de koyu olur.
+[ -f "$HOME/.Xresources" ] && command -v xrdb >/dev/null 2>&1 && xrdb -merge "$HOME/.Xresources" >/dev/null 2>&1
+
 # ---- SISTEM BOLUMU (ayrica yapilacak): masaustu cizici ve bildirim ----------
 # Masaustu: duvar kagidi, ~/Masaustu dosyalari, cop kutusu, takili USB'ler.
 # Kisisellestir > "Masaustu" kapatilirsa bu bayrak olusur (~25 MB RAM tasarrufu); arka plani icewmbg cizer.

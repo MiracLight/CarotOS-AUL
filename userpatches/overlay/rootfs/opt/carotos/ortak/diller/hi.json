@@ -5890,6 +5890,12 @@
   "{ad} installed.": "{ad} इंस्टॉल हो गया।",
   "{ad} removed.": "{ad} हटा दिया गया।",
   "Source": "स्रोत",
-  "Official repo · {surum}": "आधिकारिक रिपॉज़िटरी · {surum}"
+  "Official repo · {surum}": "आधिकारिक रिपॉज़िटरी · {surum}",
+  "Also download attack tools": "अटैक उपकरण भी डाउनलोड करें",
+  "All tools installed": "सभी उपकरण इंस्टॉल हैं",
+  "Attack tools": "अटैक उपकरण",
+  "These tools are for disconnect, WPS and rogue access point testing. Use them only on your own network or a test environment you have written permission for. Internet is required; the tools are installed from Debian.": "ये उपकरण कनेक्शन तोड़ने, WPS और नकली ऐक्सेस पॉइंट के परीक्षण के लिए हैं। इन्हें केवल अपने नेटवर्क या लिखित अनुमति वाले परीक्षण परिवेश में उपयोग करें। इंटरनेट आवश्यक है; उपकरण Debian से इंस्टॉल होते हैं।",
+  "I understand, download": "समझ गया, डाउनलोड करें",
+  "Attack tools installed": "अटैक उपकरण इंस्टॉल हो गए"
  }
 }

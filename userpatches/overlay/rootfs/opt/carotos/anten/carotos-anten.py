@@ -180,6 +180,12 @@ METIN = dil.zenginlestir({
     "arac_kur_github": {"tr": "Carot Anten'den kur", "en": "Install from Carot Antenna"},
     "arac_kuruluyor": {"tr": "Kuruluyor…", "en": "Installing…"},
     "arac_kuruldu": {"tr": "{ad} kuruldu.", "en": "{ad} installed."},
+    "arac_saldiri_kur": {"tr": "Saldırı araçlarını da indir", "en": "Also download attack tools"},
+    "arac_saldiri_kurulu": {"tr": "Tüm araçlar kurulu", "en": "All tools installed"},
+    "arac_saldiri_onay_baslik": {"tr": "Saldırı araçları", "en": "Attack tools"},
+    "arac_saldiri_onay_metin": {"tr": "Bu araçlar bağlantı kesme, WPS ve sahte erişim noktası testleri içindir. Yalnızca kendi ağında ya da yazılı izinli bir test ortamında kullan. İnternet gerekir; araçlar Debian’dan kurulur.", "en": "These tools are for disconnect, WPS and rogue access point testing. Use them only on your own network or a test environment you have written permission for. Internet is required; the tools are installed from Debian."},
+    "arac_saldiri_onay_kabul": {"tr": "Anladım, indir", "en": "I understand, download"},
+    "arac_saldiri_bitti": {"tr": "Saldırı araçları kuruldu", "en": "Attack tools installed"},
     "arac_kaldir": {"tr": "Kaldır", "en": "Remove"},
     "arac_kaldirildi": {"tr": "{ad} kaldırıldı.", "en": "{ad} removed."},
     "arac_kaynak": {"tr": "Kaynak", "en": "Source"},
@@ -696,6 +702,15 @@ class AntenPenceresi(Gtk.Window):
                 kaldir_dugme = tema.dugme(self.t("arac_kaldir"), None, self._arac_kaldir, arac)
                 kaldir_dugme.set_sensitive(not self.mesgul)
                 alt.pack_start(kaldir_dugme, False, False, 0)
+                if arac.get("saldiri_ikili"):
+                    if arac.get("saldiri_kurulu"):
+                        alt.pack_start(tema.rozet(self.t("arac_saldiri_kurulu"), "yesil"), False, False, 0)
+                    elif self.mesgul == "kur" and self.kurulan == arac["anahtar"]:
+                        alt.pack_start(tema.etiket(self.t("arac_kuruluyor"), "soluk"), False, False, 0)
+                    else:
+                        sd = tema.dugme(self.t("arac_saldiri_kur"), None, self._arac_saldiri_kur, arac)
+                        sd.set_sensitive(not self.mesgul)
+                        alt.pack_start(sd, False, False, 0)
         elif arac["kaynak"] == "magaza":
             alt.pack_start(tema.dugme(self.t("arac_kur"), None, self._magaza_ac, arac["paket"]), False, False, 0)
         elif self.mesgul == "kur" and self.kurulan == arac["anahtar"]:
@@ -791,6 +806,24 @@ class AntenPenceresi(Gtk.Window):
             else:
                 self._hata(sonuc)
         self._baslat("kur", bitince, arac["anahtar"], zaman=1500)
+
+    def _arac_saldiri_kur(self, arac):
+        if self.mesgul:
+            return
+        if not tema.onay_sor(self, self.t("arac_saldiri_onay_baslik"),
+                             self.t("arac_saldiri_onay_metin"),
+                             self.t("arac_saldiri_onay_kabul"), self.t("vazgec"), tehlike=True):
+            return
+        self.kurulan = arac["anahtar"]
+        self._gunlukle("arac-saldiri-kur-iste: %s" % arac["anahtar"])
+
+        def bitince(sonuc):
+            self.kurulan = None
+            if sonuc.get("kod") == "tamam":
+                self.kabuk.bildir(self.t("arac_saldiri_bitti"), "basari")
+            else:
+                self._hata(sonuc)
+        self._baslat("kur", bitince, arac["anahtar"], "saldiri", zaman=2400)
 
     def _arac_kaldir(self, arac):
         if self.mesgul:

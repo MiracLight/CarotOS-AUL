@@ -5925,6 +5925,12 @@
   "{ad} installed.": "{ad} をインストールしました。",
   "{ad} removed.": "{ad} を削除しました。",
   "Source": "ソース",
-  "Official repo · {surum}": "公式リポジトリ · {surum}"
+  "Official repo · {surum}": "公式リポジトリ · {surum}",
+  "Also download attack tools": "攻撃ツールもダウンロード",
+  "All tools installed": "すべてのツールがインストール済み",
+  "Attack tools": "攻撃ツール",
+  "These tools are for disconnect, WPS and rogue access point testing. Use them only on your own network or a test environment you have written permission for. Internet is required; the tools are installed from Debian.": "これらのツールは接続切断、WPS、偽アクセスポイントのテスト用です。自分のネットワーク、または書面による許可のあるテスト環境でのみ使用してください。インターネットが必要で、ツールは Debian からインストールされます。",
+  "I understand, download": "了解、ダウンロード",
+  "Attack tools installed": "攻撃ツールをインストールしました"
  }
 }

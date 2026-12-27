@@ -5925,6 +5925,12 @@
   "{ad} installed.": "已安装 {ad}。",
   "{ad} removed.": "已卸载 {ad}。",
   "Source": "来源",
-  "Official repo · {surum}": "官方仓库 · {surum}"
+  "Official repo · {surum}": "官方仓库 · {surum}",
+  "Also download attack tools": "同时下载攻击工具",
+  "All tools installed": "所有工具已安装",
+  "Attack tools": "攻击工具",
+  "These tools are for disconnect, WPS and rogue access point testing. Use them only on your own network or a test environment you have written permission for. Internet is required; the tools are installed from Debian.": "这些工具用于测试断开连接、WPS 和伪造接入点。仅可在你自己的网络或拥有书面许可的测试环境中使用。需要联网，工具从 Debian 安装。",
+  "I understand, download": "明白，下载",
+  "Attack tools installed": "攻击工具已安装"
  }
 }

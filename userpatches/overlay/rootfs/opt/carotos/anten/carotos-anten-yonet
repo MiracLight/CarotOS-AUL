@@ -26,6 +26,32 @@ import shutil  # noqa: E402
 import subprocess  # noqa: E402
 
 
+def _apt_kur(paketler):
+    """Verilen apt paketlerini kurar (root, cevrimici). (sonuc, cikis) doner.
+    B secenegi: airgeddon icin yalnizca dinleme/cevrimdisi araclar."""
+    apt = A._sistemde("apt-get")
+    if apt is None:
+        return {"kod": "kurulum", "ayrinti": "apt-get yok"}, 4
+    env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root",
+           "DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C"}
+    try:
+        subprocess.run([apt, "update", "-qq"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       env=env, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        pass  # liste guncellenemese de kurulumu dene
+    try:
+        p = subprocess.run([apt, "install", "-y", "--no-install-recommends", "--"]
+                           + list(paketler), stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, errors="replace", env=env, timeout=1800)
+    except (OSError, subprocess.SubprocessError) as h:
+        return {"kod": "kurulum", "ayrinti": str(h)[-200:]}, 4
+    if p.returncode != 0:
+        return {"kod": "kurulum", "ayrinti": (p.stdout or "").strip()[-200:]}, 4
+    return {"kod": "tamam"}, 0
+
+
 def _kur(anahtar):
     """github aracini resmi depodan sabit surume kurar (root). (sonuc, cikis) doner."""
     arac = A.arac_bul(anahtar)
@@ -37,6 +63,12 @@ def _kur(anahtar):
     git = A._sistemde("git")
     if komut is None or git is None:
         return {"kod": "komut", "ayrinti": "git yok" if git is None else "komut yok"}, 4
+    bag = arac.get("bagimli")
+    if bag:
+        bs, bc = _apt_kur(bag)
+        if bc != 0:
+            return {"kod": "kurulum", "ayrinti": "bagimli araclar: "
+                    + bs.get("ayrinti", "")[-160:]}, 4
     yol = arac["yol"]
     if os.path.exists(yol):
         shutil.rmtree(yol, ignore_errors=True)
@@ -55,6 +87,16 @@ def _kur(anahtar):
     return {"kod": "tamam", "yol": yol}, 0
 
 
+def _kur_saldiri(anahtar):
+    """airgeddon icin saldiri (aktif) araclarini apt'tan kurar (root). airgeddon kurulu olmali."""
+    arac = A.arac_bul(anahtar)
+    if arac is None or not arac.get("saldiri_bagimli"):
+        return {"kod": "arac_yok", "ayrinti": str(anahtar)}, 4
+    if not A.kurulu(arac):
+        return {"kod": "kurulum", "ayrinti": "once airgeddon kurulmali"}, 4
+    return _apt_kur(arac["saldiri_bagimli"])
+
+
 def _kaldir(anahtar):
     """Kurulan github aracini kaldirir (yalnizca /opt/<arac> kendi dizinimiz silinir)."""
     arac = A.arac_bul(anahtar)
@@ -69,6 +111,16 @@ def _kaldir(anahtar):
 
 
 def main(argv):
+    if len(argv) == 4 and argv[1] == "kur" and argv[3] == "saldiri":
+        if os.geteuid() != 0:
+            print("root gerekli (pkexec ile calistirin)", file=sys.stderr)
+            return 3
+        sonuc, cikis = _kur_saldiri(argv[2])
+        syslog.openlog("carotos-anten")
+        syslog.syslog("kur-saldiri %s (uid %s): %s %s" % (argv[2], os.environ.get("PKEXEC_UID", "?"),
+                                                          sonuc["kod"], sonuc.get("ayrinti", "")))
+        print(json.dumps(sonuc))
+        return cikis
     if len(argv) == 3 and argv[1] in ("kur", "kaldir"):
         if os.geteuid() != 0:
             print("root gerekli (pkexec ile calistirin)", file=sys.stderr)

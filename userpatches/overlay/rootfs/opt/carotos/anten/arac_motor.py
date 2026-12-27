@@ -42,7 +42,14 @@ ARACLAR = (
     {"anahtar": "airgeddon", "ad": "airgeddon",   "paket": None,
      "ikili": ("airgeddon",),                   "kaynak": "github", "monitor": True,
      "depo": "https://github.com/v1s1t0r1sh3r3/airgeddon.git", "surum": "v12.10",
-     "yol": "/opt/airgeddon", "giris": "airgeddon.sh"},
+     "yol": "/opt/airgeddon", "giris": "airgeddon.sh",
+     # B secenegi: yalnizca DINLEME + cevrimdisi araclar. Evil-twin/WPS/deauth araclari
+     # (hostapd, mdk4, reaver, bully, pixiewps, ettercap, beef, lighttpd) BILEREK yok.
+     "bagimli": ("aircrack-ng", "hcxtools", "hcxdumptool", "hashcat", "john", "crunch", "tshark"),
+     # Ayri "Saldiri araclarini da indir" dugmesi (ek onay). Calisma aninda apt'tan iner (imaja yuk yok).
+     "saldiri_bagimli": ("reaver", "bully", "pixiewps", "hostapd", "dnsmasq", "lighttpd",
+                         "mdk4", "ettercap-text-only", "kea-dhcp4-server"),
+     "saldiri_ikili": ("reaver", "bully", "pixiewps", "hostapd", "mdk4", "ettercap")},
     {"anahtar": "fluxion",   "ad": "Fluxion",     "paket": None,
      "ikili": ("fluxion",),                     "kaynak": "github", "monitor": True,
      "depo": "https://github.com/FluxionNetwork/fluxion.git", "surum": "v6.39",
@@ -115,9 +122,15 @@ def terminal_yolu():
     return None
 
 
+def saldiri_kurulu(arac):
+    """airgeddon icin saldiri (aktif) araclari kurulu mu: temsil eden ikililerin hepsi sistemde."""
+    ik = arac.get("saldiri_ikili")
+    return bool(ik) and all(_sistemde(a) for a in ik)
+
+
 def durum():
     """Katalogu, her aracin kurulu olup olmadigi bilgisiyle birlikte doner (arayuz icin)."""
-    return [dict(a, kurulu=kurulu(a)) for a in ARACLAR]
+    return [dict(a, kurulu=kurulu(a), saldiri_kurulu=saldiri_kurulu(a)) for a in ARACLAR]
 
 
 def arac_bul(anahtar):

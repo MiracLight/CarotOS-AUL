@@ -5892,6 +5892,12 @@
   "{ad} installed.": "تم تثبيت {ad}.",
   "{ad} removed.": "تمت إزالة {ad}.",
   "Source": "المصدر",
-  "Official repo · {surum}": "المستودع الرسمي · {surum}"
+  "Official repo · {surum}": "المستودع الرسمي · {surum}",
+  "Also download attack tools": "تنزيل أدوات الهجوم أيضًا",
+  "All tools installed": "جميع الأدوات مثبتة",
+  "Attack tools": "أدوات الهجوم",
+  "These tools are for disconnect, WPS and rogue access point testing. Use them only on your own network or a test environment you have written permission for. Internet is required; the tools are installed from Debian.": "هذه الأدوات مخصصة لاختبار قطع الاتصال وWPS ونقاط الوصول المزيفة. استخدمها فقط على شبكتك الخاصة أو في بيئة اختبار لديك إذن كتابي بها. يلزم الاتصال بالإنترنت؛ تُثبَّت الأدوات من Debian.",
+  "I understand, download": "فهمت، نزّل",
+  "Attack tools installed": "تم تثبيت أدوات الهجوم"
  }
 }

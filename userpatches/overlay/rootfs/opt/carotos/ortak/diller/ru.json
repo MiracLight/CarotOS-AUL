@@ -5927,6 +5927,12 @@
   "{ad} installed.": "{ad} установлен.",
   "{ad} removed.": "{ad} удалён.",
   "Source": "Источник",
-  "Official repo · {surum}": "Официальный репозиторий · {surum}"
+  "Official repo · {surum}": "Официальный репозиторий · {surum}",
+  "Also download attack tools": "Также загрузить инструменты атаки",
+  "All tools installed": "Все инструменты установлены",
+  "Attack tools": "Инструменты атаки",
+  "These tools are for disconnect, WPS and rogue access point testing. Use them only on your own network or a test environment you have written permission for. Internet is required; the tools are installed from Debian.": "Эти инструменты предназначены для тестирования разрыва соединения, WPS и поддельных точек доступа. Используй их только в своей сети или в тестовой среде с письменным разрешением. Требуется интернет; инструменты устанавливаются из Debian.",
+  "I understand, download": "Понятно, загрузить",
+  "Attack tools installed": "Инструменты атаки установлены"
  }
 }
