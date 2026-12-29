@@ -7,6 +7,6 @@
   "url": "https://carotos.org",
   "destek_url": "https://github.com/MiracLight/CarotOS-AUL/issues",
   "hata_url": "https://github.com/MiracLight/CarotOS-AUL/issues",
-  "onyukleme_dogrulandi": false,
+  "onyukleme_dogrulandi": true,
   "ozellestirme_dogrulandi": true
 }
