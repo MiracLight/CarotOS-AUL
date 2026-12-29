@@ -294,5 +294,5 @@ dağıtılır; ana CarotOS ile aynı lisans. Tam metin `LICENSE` dosyasındadır
 Dağıtılan imaj birçok paketin bir araya gelmiş hâlidir (Armbian, Debian ve üçüncü taraf araçlar) ve
 bu paketlerin her biri kendi lisansında kalır; GPL-3.0 yalnızca projenin özgün kodunu kapsar.
 
-"CarotOS" adı ve havuç logosu bu lisansa dahil değildir. Kod GPL-3.0 olsa da bu ad ve logoyla
+"CarotOS" adı ve kaplumbağa logosu bu lisansa dahil değildir. Kod GPL-3.0 olsa da bu ad ve logoyla
 değiştirilmiş bir sürüm dağıtmak için ayrıca izin gerekir.
